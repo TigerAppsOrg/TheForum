@@ -7,6 +7,7 @@ import {
   db,
   eq,
   eventTags,
+  gt,
   gte,
   inArray,
   lt,
@@ -18,7 +19,12 @@ import {
 } from "@the-forum/database";
 import { z } from "zod";
 import { auth } from "~/auth";
-import { formatTime } from "~/lib/date-format";
+import {
+  addDaysToDateKey,
+  formatTime,
+  toZonedDateKey,
+  zonedDateTimeToDate,
+} from "~/lib/date-format";
 import { formatEventLocation } from "~/lib/event-location";
 import { eventDiscoverableBy, notFromHiddenOrg } from "~/lib/event-visibility";
 import { loadFriendIds } from "~/lib/social-graph";
@@ -29,6 +35,8 @@ export interface MapEvent {
   title: string;
   datetime: string;
   rawDatetime: string; // ISO string for relative time calc
+  /** ISO end time, or null if the event has none ("Happening Now" then assumes 2 hours). */
+  rawEndDatetime: string | null;
   orgName: string | null;
   flyerUrl: string | null;
   locationId: string;
@@ -58,18 +66,21 @@ export async function getMapEvents(opts?: {
 
   const friendIds = await loadFriendIds(userId);
 
-  const startDate = input.from ?? new Date();
-  startDate.setHours(0, 0, 0, 0);
-
-  const endDate = new Date(startDate);
-  endDate.setDate(endDate.getDate() + input.days);
-  endDate.setHours(23, 59, 59, 999);
+  /*
+   * Princeton calendar days, not the server's: `setHours(0, 0, 0, 0)` used the
+   * server's own zone, and production servers run in UTC — so "today" began at
+   * 7 PM Eastern the evening before and the last day was cut off at 7 PM.
+   */
+  const firstDay = toZonedDateKey(input.from ?? new Date());
+  const startDate = zonedDateTimeToDate(firstDay, "00:00");
+  const endDate = zonedDateTimeToDate(addDaysToDateKey(firstDay, input.days), "00:00");
 
   const results = await db
     .select({
       id: events.id,
       title: events.title,
       datetime: events.datetime,
+      endDatetime: events.endDatetime,
       orgName: organizations.name,
       flyerUrl: events.flyerUrl,
       locationId: campusLocations.id,
@@ -84,7 +95,9 @@ export async function getMapEvents(opts?: {
     .leftJoin(organizations, eq(events.orgId, organizations.id))
     .where(
       and(
-        gte(events.datetime, startDate),
+        // Starts in the window, or started earlier and is still running then
+        // (a multi-day event in progress).
+        or(gte(events.datetime, startDate), gt(events.endDatetime, startDate)),
         lt(events.datetime, endDate),
         // Published AND visible to this viewer — see ~/lib/event-visibility.ts.
         eventDiscoverableBy(userId),
@@ -139,8 +152,9 @@ export async function getMapEvents(opts?: {
     else friendsByEvent.set(eventId, [friend]);
   }
 
-  return results.map((r) => ({
+  return results.map(({ endDatetime, ...r }) => ({
     ...r,
+    rawEndDatetime: endDatetime?.toISOString() ?? null,
     friendsAttending: friendsByEvent.get(r.id) ?? [],
     locationId: r.locationId ?? "",
     locationName: formatEventLocation(r),

@@ -5,6 +5,7 @@ import {
   toZonedDateKey,
   zonedDayDiff,
 } from "~/lib/date-format";
+import { isHappeningNow } from "~/lib/happening-now";
 import type { RelativeLabel, TimeGroup } from "./map-types";
 
 /* ═══ Tag colors ═══ */
@@ -48,12 +49,13 @@ export function getEventColor(tags: string[]) {
  * `setHours(0, 0, 0, 0)` bucketing used the viewer's local zone, so the same
  * event could read "Tomorrow" on one laptop and "Later Today" on another.
  */
-export function getTimeGroup(rawDatetime: string): TimeGroup {
+export function getTimeGroup(rawDatetime: string, rawEndDatetime?: string | null): TimeGroup {
   const eventDate = new Date(rawDatetime);
   const diffMs = eventDate.getTime() - Date.now();
   const diffH = diffMs / (1000 * 60 * 60);
 
-  if (diffMs < 0 && diffMs > -2 * 60 * 60 * 1000) return "now";
+  // Started and not yet ended — the same rule Explore's "Happening Now" uses.
+  if (isHappeningNow(rawDatetime, rawEndDatetime)) return "now";
   if (diffH <= 0) return "later-today";
   if (diffH <= 3) return "soon";
 
@@ -106,6 +108,16 @@ export const URGENCY_STYLES: Record<TimeGroup, { badge: string; text: string }> 
  */
 export function eventDateKey(rawDatetime: string): string {
   return toZonedDateKey(new Date(rawDatetime));
+}
+
+/**
+ * The timeline day an event counts toward: its Princeton start date, or today
+ * for one that began earlier and is still on the map (a multi-day event in
+ * progress). Matches how Explore's date filter treats in-progress events.
+ */
+export function effectiveDateKey(rawDatetime: string, todayKey: string): string {
+  const key = eventDateKey(rawDatetime);
+  return key < todayKey ? todayKey : key;
 }
 
 export function getTimelineDays(days: number): {
