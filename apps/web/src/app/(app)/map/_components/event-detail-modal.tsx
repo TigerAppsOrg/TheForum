@@ -68,12 +68,13 @@ export function EventDetailModal({ eventId, onClose }: EventDetailModalProps) {
   return (
     <Dialog open={!!eventId} onOpenChange={(open) => !open && onClose()}>
       {/*
-        Transparent overlay and chrome: the card is the surface, floating over a
-        still-visible map so you keep track of which pin you opened.
+        A light gray scrim: the map (and the timeline below it) stays visible so
+        you keep track of which pin you opened, but recedes so the card stands
+        out. The card itself is the surface — no dialog chrome around it.
       */}
       <DialogContent
         showCloseButton={false}
-        overlayClassName="bg-transparent"
+        overlayClassName="bg-black/30"
         className="max-h-[85vh] gap-0 overflow-y-auto border-0 bg-transparent p-0 shadow-none sm:max-w-[560px]"
       >
         <DialogTitle className="sr-only">{event?.title ?? "Event details"}</DialogTitle>
