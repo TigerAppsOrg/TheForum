@@ -23,7 +23,8 @@ import {
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { auth } from "~/auth";
-import { formatEventDateTime } from "~/lib/date-format";
+import { addDaysToDateKey, formatEventDateTime, zonedDateTimeToDate } from "~/lib/date-format";
+import { isDateKey } from "~/lib/event-filters";
 import { formatEventLocation } from "~/lib/event-location";
 import {
   canEditEvent,
@@ -173,17 +174,30 @@ async function loadEventEnrichment(
   return result;
 }
 
-const feedParamsSchema = z.object({
-  search: z.string().trim().max(200).optional(),
-  tags: z.array(eventTagSchema).max(eventTagSchema.options.length).optional(),
-  orgCategory: orgCategorySchema.optional(),
-  locationId: z.string().max(100).optional(),
-  dateRange: z.enum(["today", "week", "month"]).optional(),
-  sort: feedSortSchema.default("foryou"),
-  limit: z.number().int().min(1).max(50).default(20),
-  offset: z.number().int().min(0).max(5000).default(0),
-  asOf: z.iso.datetime().optional(),
-});
+/** A Princeton calendar date, "YYYY-MM-DD". */
+const dateKeySchema = z.string().refine(isDateKey, "Expected a YYYY-MM-DD date");
+
+const feedParamsSchema = z
+  .object({
+    search: z.string().trim().max(200).optional(),
+    tags: z.array(eventTagSchema).max(eventTagSchema.options.length).optional(),
+    orgCategory: orgCategorySchema.optional(),
+    locationId: z.string().max(100).optional(),
+    dateRange: z.enum(["today", "week", "month"]).optional(),
+    /** Shared date filter: first and last Princeton dates, inclusive. */
+    from: dateKeySchema.optional(),
+    to: dateKeySchema.optional(),
+    friendsGoing: z.boolean().optional(),
+    happeningNow: z.boolean().optional(),
+    sort: feedSortSchema.default("foryou"),
+    limit: z.number().int().min(1).max(50).default(20),
+    offset: z.number().int().min(0).max(5000).default(0),
+    asOf: z.iso.datetime().optional(),
+  })
+  .refine((p) => !p.from || !p.to || p.from <= p.to, {
+    message: "`from` must not be after `to`",
+    path: ["from"],
+  });
 
 /** Loosely typed on purpose — the schema above is what actually validates it. */
 export interface FeedParams {
@@ -192,6 +206,11 @@ export interface FeedParams {
   orgCategory?: string;
   locationId?: string;
   dateRange?: "today" | "week" | "month";
+  /** First and last Princeton dates to show, "YYYY-MM-DD", inclusive. */
+  from?: string;
+  to?: string;
+  friendsGoing?: boolean;
+  happeningNow?: boolean;
   /** "foryou" (default) | "soonest" | "recent". */
   sort?: string;
   limit?: number;
@@ -219,6 +238,11 @@ export async function getFeedEvents(params?: FeedParams): Promise<FeedPage> {
     orgCategory: input.orgCategory,
     locationId: input.locationId,
     dateRange: input.dateRange,
+    // Whole Princeton days: midnight Eastern of `from` up to midnight after `to`.
+    from: input.from ? zonedDateTimeToDate(input.from, "00:00") : undefined,
+    to: input.to ? zonedDateTimeToDate(addDaysToDateKey(input.to, 1), "00:00") : undefined,
+    friendsGoing: input.friendsGoing,
+    happeningNow: input.happeningNow,
     sort: input.sort,
     limit: input.limit,
     offset: input.offset,

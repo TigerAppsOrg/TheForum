@@ -12,6 +12,7 @@ import {
   ilike,
   inArray,
   interactions,
+  isNull,
   lt,
   lte,
   or,
@@ -49,6 +50,7 @@ import {
   postedAt,
   scoreEvent,
 } from "~/lib/feed-ranking";
+import { HAPPENING_NOW_FALLBACK_MS } from "~/lib/happening-now";
 import { loadFriendIds } from "~/lib/social-graph";
 import { containsPattern } from "~/lib/sql-helpers";
 
@@ -61,6 +63,21 @@ export interface FeedQuery {
   orgCategory?: OrgCategory;
   locationId?: string;
   dateRange?: "today" | "week" | "month";
+  /**
+   * The shared date filter, as instants: events from `from` (Princeton
+   * midnight of the first day) up to but not including `to` (Princeton midnight
+   * after the last day). Events already in progress count as today's.
+   */
+  from?: Date;
+  to?: Date;
+  /** Only events at least one of the viewer's friends has RSVP'd to. */
+  friendsGoing?: boolean;
+  /**
+   * Only events in progress (started, not yet ended) — the same rule as
+   * `isHappeningNow` in ~/lib/happening-now. Replaces the usual "hasn't
+   * started yet" condition.
+   */
+  happeningNow?: boolean;
   /** Defaults to "foryou". */
   sort?: FeedSort;
   limit: number;
@@ -192,15 +209,47 @@ export async function loadRankedFeed(userId: string, query: FeedQuery): Promise<
   ) as EventTag[];
 
   // ── Candidate generation ────────────────────────────────
+  const horizonEnd = dateRangeEnd(now, query.dateRange);
   const conditions = [
-    gt(events.datetime, nowDate),
-    lt(events.datetime, dateRangeEnd(now, query.dateRange)),
+    ...(query.happeningNow
+      ? [
+          // Started, and not yet over (no end time → assume it runs 2 hours).
+          lte(events.datetime, nowDate),
+          or(
+            gt(events.endDatetime, nowDate),
+            and(
+              isNull(events.endDatetime),
+              gt(events.datetime, new Date(now - HAPPENING_NOW_FALLBACK_MS)),
+            ),
+          ),
+        ]
+      : [gt(events.datetime, nowDate)]),
+    lt(events.datetime, query.to && query.to < horizonEnd ? query.to : horizonEnd),
     // Published AND visible to this viewer — see ~/lib/event-visibility.ts.
     eventDiscoverableBy(userId),
     // Not from an org the viewer hid (as of `asOf` on later pages).
     notFromHiddenOrg(userId, snapshot),
   ];
   if (snapshot) conditions.push(lte(events.createdAt, snapshot));
+
+  // A range starting today needs no lower bound: every candidate is upcoming
+  // or in progress, and in-progress events count as today's.
+  if (query.from && query.from.getTime() > now) {
+    conditions.push(gte(events.datetime, query.from));
+  }
+  if (query.friendsGoing) {
+    conditions.push(
+      friendIds.length === 0
+        ? sql`false`
+        : inArray(
+            events.id,
+            db
+              .select({ eventId: rsvps.eventId })
+              .from(rsvps)
+              .where(inArray(rsvps.userId, friendIds)),
+          ),
+    );
+  }
 
   if (query.search) {
     const pattern = containsPattern(query.search);

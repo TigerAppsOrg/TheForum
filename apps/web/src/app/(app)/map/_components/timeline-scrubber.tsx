@@ -1,9 +1,9 @@
 "use client";
 
 import { type KeyboardEvent, type PointerEvent, useMemo, useRef } from "react";
+import type { DateRange } from "~/lib/event-filters";
 import { cn } from "~/lib/utils";
 import { getTimelineDays } from "../_lib/map-helpers";
-import type { DateRange } from "../_lib/map-types";
 import { MapLegend } from "./map-legend";
 
 interface TimelineScrubberProps {

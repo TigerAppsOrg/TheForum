@@ -5,6 +5,7 @@ import { forwardRef, useCallback, useEffect, useRef } from "react";
 import { Map as MapGL, type MapRef, Marker, NavigationControl } from "react-map-gl/mapbox";
 import type { MapEvent } from "~/actions/map";
 import { env } from "~/env";
+import { isHappeningNow } from "~/lib/happening-now";
 import {
   CAMPUS_BOUNDS,
   DEFAULT_ZOOM,
@@ -12,7 +13,6 @@ import {
   MIN_ZOOM,
   PRINCETON_CENTER,
 } from "../_lib/map-constants";
-import { getTimeGroup } from "../_lib/map-helpers";
 import { MapPin } from "./map-pin";
 import { YouAreHere } from "./you-are-here";
 
@@ -103,7 +103,8 @@ export const MapView = forwardRef<MapRef, MapViewProps>(function MapView(
         {Array.from(locationGroups.entries()).map(([locId, locEvents]) => {
           const first = locEvents[0];
           if (!first) return null;
-          const isNow = getTimeGroup(first.rawDatetime) === "now";
+          // Coral if anything at this spot is on right now.
+          const isNow = locEvents.some((e) => isHappeningNow(e.rawDatetime, e.rawEndDatetime));
           const isSelected = selectedLocation === locId;
 
           return (

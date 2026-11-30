@@ -13,6 +13,7 @@ import {
   sanitizeReturnPath,
 } from "~/lib/cas";
 import { getAppOrigin } from "~/lib/cas-server";
+import { EVENT_FILTERS_COOKIE } from "~/lib/event-filters";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +42,8 @@ export async function GET(req: NextRequest) {
   // One-shot: the state/return cookies are consumed whatever happens next.
   jar.delete({ name: CAS_STATE_COOKIE, path: CAS_COOKIE_PATH });
   jar.delete({ name: CAS_RETURN_COOKIE, path: CAS_COOKIE_PATH });
+  // Every login starts with the Map/Explore filters on "all".
+  jar.delete({ name: EVENT_FILTERS_COOKIE, path: "/" });
 
   const state = req.nextUrl.searchParams.get("state");
   const ticket = req.nextUrl.searchParams.get("ticket");

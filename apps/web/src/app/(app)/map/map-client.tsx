@@ -4,10 +4,15 @@ import dynamic from "next/dynamic";
 import { useCallback, useMemo, useRef, useState, useTransition } from "react";
 import type { MapRef } from "react-map-gl/mapbox";
 import type { MapEvent } from "~/actions/map";
+import { ResetFiltersButton } from "~/components/common/reset-filters-button";
+import { toggleActivityFilter } from "~/components/events/activity-filter-pills";
+import { useEventFilters } from "~/components/providers/event-filters-provider";
+import { toZonedDateKey } from "~/lib/date-format";
+import { type ActivityFilterKey, type DateRange, hasActiveEventFilters } from "~/lib/event-filters";
+import { isHappeningNow } from "~/lib/happening-now";
 import { cn } from "~/lib/utils";
 import { TIMELINE_DAYS } from "./_lib/map-constants";
-import { eventDateKey, getTimeGroup } from "./_lib/map-helpers";
-import type { DateRange } from "./_lib/map-types";
+import { effectiveDateKey } from "./_lib/map-helpers";
 
 /* Dynamic import for MapView — mapbox-gl accesses `window` at module init */
 const MapView = dynamic(
@@ -32,8 +37,11 @@ const MapSearchBar = dynamic(
   () => import("./_components/map-search-bar").then((m) => ({ default: m.MapSearchBar })),
   { ssr: false },
 );
-const MapFilterPills = dynamic(
-  () => import("./_components/map-filter-pills").then((m) => ({ default: m.MapFilterPills })),
+const ActivityFilterPills = dynamic(
+  () =>
+    import("~/components/events/activity-filter-pills").then((m) => ({
+      default: m.ActivityFilterPills,
+    })),
   { ssr: false },
 );
 const TimelineScrubber = dynamic(
@@ -49,9 +57,6 @@ const EventDetailModal = dynamic(
   { ssr: false },
 );
 
-/* ═══ Filter types ═══ */
-export type FilterKey = "friends" | "now";
-
 /* ═══ Component ═══ */
 interface MapClientProps {
   initialEvents: MapEvent[];
@@ -64,11 +69,11 @@ export function MapClient({ initialEvents }: MapClientProps) {
   /* Data */
   const [events, setEvents] = useState(initialEvents);
 
-  /* Filters */
+  /* Filters — the date range and Friends Going / Happening Now are shared with
+     Explore and kept across navigation; the search text is this page's own. */
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeFilters, setActiveFilters] = useState<Set<FilterKey>>(new Set());
-  /** Inclusive date range from the timeline; `null` shows every date. */
-  const [dateRange, setDateRange] = useState<DateRange | null>(null);
+  const { filters, setFilters, resetFilters } = useEventFilters();
+  const dateRange = filters.range;
 
   /* Map interaction */
   const [selectedLocation, setSelectedLocation] = useState<string | null>(null);
@@ -81,9 +86,10 @@ export function MapClient({ initialEvents }: MapClientProps) {
   const filteredEvents = useMemo(() => {
     let result = events;
     if (dateRange) {
+      const today = toZonedDateKey(new Date());
       // "YYYY-MM-DD" keys sort chronologically as plain strings.
       result = result.filter((e) => {
-        const key = eventDateKey(e.rawDatetime);
+        const key = effectiveDateKey(e.rawDatetime, today);
         return key >= dateRange.start && key <= dateRange.end;
       });
     }
@@ -97,14 +103,15 @@ export function MapClient({ initialEvents }: MapClientProps) {
           e.tags.some((t) => t.toLowerCase().includes(q)),
       );
     }
-    if (activeFilters.has("now")) {
-      result = result.filter((e) => getTimeGroup(e.rawDatetime) === "now");
+    if (filters.happeningNow) {
+      const now = Date.now();
+      result = result.filter((e) => isHappeningNow(e.rawDatetime, e.rawEndDatetime, now));
     }
-    if (activeFilters.has("friends")) {
+    if (filters.friendsGoing) {
       result = result.filter((e) => e.friendsAttending.length > 0);
     }
     return result;
-  }, [events, dateRange, searchQuery, activeFilters]);
+  }, [events, dateRange, searchQuery, filters.happeningNow, filters.friendsGoing]);
 
   const locationGroups = useMemo(() => {
     const groups = new Map<string, MapEvent[]>();
@@ -127,27 +134,36 @@ export function MapClient({ initialEvents }: MapClientProps) {
 
   const eventCountByDate = useMemo(() => {
     const counts = new Map<string, number>();
+    const today = toZonedDateKey(new Date());
     for (const event of events) {
-      const d = eventDateKey(event.rawDatetime);
+      const d = effectiveDateKey(event.rawDatetime, today);
       counts.set(d, (counts.get(d) ?? 0) + 1);
     }
     return counts;
   }, [events]);
 
   /* ═══ Callbacks ═══ */
-  const toggleFilter = useCallback((key: FilterKey) => {
-    setActiveFilters((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  }, []);
+  const toggleFilter = useCallback(
+    (key: ActivityFilterKey) => setFilters(toggleActivityFilter(filters, key)),
+    [filters, setFilters],
+  );
 
-  const handleRangeChange = useCallback((range: DateRange | null) => {
-    setDateRange(range);
+  const handleRangeChange = useCallback(
+    (range: DateRange | null) => {
+      setFilters({ ...filters, range });
+      setSelectedLocation(null);
+    },
+    [filters, setFilters],
+  );
+
+  const isFiltered = searchQuery.trim() !== "" || hasActiveEventFilters(filters);
+  /** Clears the search and every shared filter, and closes the pin's list. */
+  const handleReset = useCallback(() => {
+    setSearchQuery("");
+    resetFilters();
     setSelectedLocation(null);
-  }, []);
+    setPanelOpen(false);
+  }, [resetFilters]);
 
   /** A single event at a pin → open the full detail card. */
   const handleExpandEvent = useCallback((eventId: string) => {
@@ -195,8 +211,17 @@ export function MapClient({ initialEvents }: MapClientProps) {
               34px gap) and the floating bell + account buttons on the right. */}
           <div className="pointer-events-none absolute top-3 right-[116px] left-3 z-10 md:top-[41px] md:right-[180px] md:left-[126px]">
             <div className="pointer-events-auto flex max-w-[860px] flex-col gap-2">
-              <MapSearchBar value={searchQuery} onChange={setSearchQuery} />
-              <MapFilterPills activeFilters={activeFilters} onToggle={toggleFilter} />
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <MapSearchBar value={searchQuery} onChange={setSearchQuery} />
+                </div>
+                <ResetFiltersButton
+                  onReset={handleReset}
+                  disabled={!isFiltered}
+                  className="size-[42px] rounded-[15px] border-forum-bg bg-forum-bg shadow-[5px_5px_5px_rgba(0,0,0,0.05)]"
+                />
+              </div>
+              <ActivityFilterPills filters={filters} onToggle={toggleFilter} />
             </div>
           </div>
 
