@@ -111,23 +111,24 @@ export function eventDateKey(rawDatetime: string): string {
 export function getTimelineDays(days: number): {
   dateStr: string;
   dayName: string;
-  dayNum: number;
-  monthShort: string;
+  /** "03/24" — the timeline's date label. */
+  mmdd: string;
   isToday: boolean;
-  isPast: boolean;
+  /** Mondays get a larger node, marking each week on the timeline. */
+  isWeekStart: boolean;
 }[] {
   const todayKey = toZonedDateKey(new Date());
   return Array.from({ length: days }, (_, i) => {
     const dateStr = addDaysToDateKey(todayKey, i);
     // Noon UTC on a date is that same calendar date — a safe anchor for labels.
     const anchor = new Date(`${dateStr}T12:00:00Z`);
+    const [, month, day] = dateStr.split("-");
     return {
       dateStr,
       dayName: anchor.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" }),
-      dayNum: anchor.getUTCDate(),
-      monthShort: anchor.toLocaleDateString("en-US", { timeZone: "UTC", month: "short" }),
+      mmdd: `${month}/${day}`,
       isToday: i === 0,
-      isPast: false,
+      isWeekStart: anchor.getUTCDay() === 1,
     };
   });
 }

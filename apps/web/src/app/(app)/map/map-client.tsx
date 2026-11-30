@@ -5,7 +5,9 @@ import { useCallback, useMemo, useRef, useState, useTransition } from "react";
 import type { MapRef } from "react-map-gl/mapbox";
 import type { MapEvent } from "~/actions/map";
 import { cn } from "~/lib/utils";
+import { TIMELINE_DAYS } from "./_lib/map-constants";
 import { eventDateKey, getTimeGroup } from "./_lib/map-helpers";
+import type { DateRange } from "./_lib/map-types";
 
 /* Dynamic import for MapView — mapbox-gl accesses `window` at module init */
 const MapView = dynamic(
@@ -65,7 +67,8 @@ export function MapClient({ initialEvents }: MapClientProps) {
   /* Filters */
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilters, setActiveFilters] = useState<Set<FilterKey>>(new Set());
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  /** Inclusive date range from the timeline; `null` shows every date. */
+  const [dateRange, setDateRange] = useState<DateRange | null>(null);
 
   /* Map interaction */
   const [selectedLocation, setSelectedLocation] = useState<string | null>(null);
@@ -77,8 +80,12 @@ export function MapClient({ initialEvents }: MapClientProps) {
   /* ═══ Derived state ═══ */
   const filteredEvents = useMemo(() => {
     let result = events;
-    if (selectedDate) {
-      result = result.filter((e) => eventDateKey(e.rawDatetime) === selectedDate);
+    if (dateRange) {
+      // "YYYY-MM-DD" keys sort chronologically as plain strings.
+      result = result.filter((e) => {
+        const key = eventDateKey(e.rawDatetime);
+        return key >= dateRange.start && key <= dateRange.end;
+      });
     }
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -97,7 +104,7 @@ export function MapClient({ initialEvents }: MapClientProps) {
       result = result.filter((e) => e.friendsAttending.length > 0);
     }
     return result;
-  }, [events, selectedDate, searchQuery, activeFilters]);
+  }, [events, dateRange, searchQuery, activeFilters]);
 
   const locationGroups = useMemo(() => {
     const groups = new Map<string, MapEvent[]>();
@@ -137,8 +144,8 @@ export function MapClient({ initialEvents }: MapClientProps) {
     });
   }, []);
 
-  const handleSelectDate = useCallback((dateStr: string | null) => {
-    setSelectedDate((prev) => (prev === dateStr ? null : dateStr));
+  const handleRangeChange = useCallback((range: DateRange | null) => {
+    setDateRange(range);
     setSelectedLocation(null);
   }, []);
 
@@ -183,9 +190,11 @@ export function MapClient({ initialEvents }: MapClientProps) {
             onShowLocationList={handleShowLocationList}
           />
 
-          {/* ═══ Search bar + filter pills (top center) ═══ */}
-          <div className="pointer-events-none absolute top-3 right-3 left-3 z-10">
-            <div className="pointer-events-auto mx-auto flex max-w-2xl flex-col gap-2">
+          {/* ═══ Search bar + filter pills (hovering top-left) ═══
+              Clears the floating sidebar on the left (16px inset + 76px bar +
+              34px gap) and the floating bell + account buttons on the right. */}
+          <div className="pointer-events-none absolute top-3 right-[116px] left-3 z-10 md:top-[41px] md:right-[180px] md:left-[126px]">
+            <div className="pointer-events-auto flex max-w-[860px] flex-col gap-2">
               <MapSearchBar value={searchQuery} onChange={setSearchQuery} />
               <MapFilterPills activeFilters={activeFilters} onToggle={toggleFilter} />
             </div>
@@ -198,7 +207,8 @@ export function MapClient({ initialEvents }: MapClientProps) {
             className={cn(
               // Full width on phones — a 320px rail leaves too little map beside
               // it to be worth keeping.
-              "absolute top-16 right-0 bottom-0 z-10 w-full transition-transform duration-300 ease-out sm:w-[320px]",
+              // Starts below the search bar and filter pills.
+              "absolute top-28 right-0 bottom-0 z-10 w-full transition-transform duration-300 ease-out sm:w-[320px] md:top-[136px]",
               panelOpen ? "translate-x-0" : "translate-x-full",
             )}
           >
@@ -231,10 +241,10 @@ export function MapClient({ initialEvents }: MapClientProps) {
         {/* ═══ Timeline scrubber — a bar beneath the map, not an overlay on it ═══ */}
         <div className="shrink-0">
           <TimelineScrubber
-            days={14}
+            days={TIMELINE_DAYS}
             eventCountByDate={eventCountByDate}
-            selectedDate={selectedDate}
-            onSelectDate={handleSelectDate}
+            range={dateRange}
+            onRangeChange={handleRangeChange}
           />
         </div>
       </div>

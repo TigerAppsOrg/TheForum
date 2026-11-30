@@ -1,4 +1,5 @@
-import { Panel } from "~/components/common/panel";
+import { MapPin } from "lucide-react";
+import { cn } from "~/lib/utils";
 import { FUTURE_COLOR, NOW_COLOR } from "../_lib/map-constants";
 
 const ENTRIES = [
@@ -6,25 +7,27 @@ const ENTRIES = [
   { label: "Future", color: FUTURE_COLOR },
 ];
 
-export function MapLegend() {
+/** Pin-colour key: a small white card beside the timeline, per the Figma. */
+export function MapLegend({ className }: { className?: string }) {
   return (
-    <Panel
-      elevation="floating"
-      className="flex flex-col gap-1.5 px-3 py-2"
+    <ul
       aria-label="Map pin legend"
+      className={cn(
+        "flex flex-col justify-center gap-[11px] rounded-[15px] bg-white px-2.5 py-3",
+        "shadow-[10px_10px_5px_rgba(0,0,0,0.1)]",
+        className,
+      )}
     >
       {ENTRIES.map(({ label, color }) => (
-        <div key={label} className="flex items-center gap-2">
-          <span
-            aria-hidden
-            className="size-3 rounded-full border-2 border-white shadow-sm"
-            style={{ backgroundColor: color }}
-          />
-          <span className="font-dm-sans text-xs font-semibold uppercase text-forum-dark-gray">
+        <li key={label} className="flex items-center gap-[11px] pr-3">
+          {/* A white stroke on a white card leaves the filled teardrop with a
+              white centre dot — the map's pin silhouette. */}
+          <MapPin aria-hidden size={18} fill={color} stroke="white" strokeWidth={1.5} />
+          <span className="font-dm-sans text-[14px] font-bold uppercase text-forum-dark-gray">
             {label}
           </span>
-        </div>
+        </li>
       ))}
-    </Panel>
+    </ul>
   );
 }

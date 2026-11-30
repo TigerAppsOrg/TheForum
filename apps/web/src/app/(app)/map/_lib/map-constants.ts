@@ -21,3 +21,6 @@ export const MAX_ZOOM = 18;
 /** Pin colors matching Figma design */
 export const NOW_COLOR = "#FF7151";
 export const FUTURE_COLOR = "#0A9CD5";
+
+/** Days on the map timeline: today plus two weeks, ending on the same weekday. The page fetches this window. */
+export const TIMELINE_DAYS = 15;

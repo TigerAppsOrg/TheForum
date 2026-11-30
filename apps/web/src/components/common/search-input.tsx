@@ -21,11 +21,17 @@ function isTypingTarget(el: EventTarget | null) {
  */
 export function SearchInput({
   className,
+  inputClassName,
   label,
   shortcut = false,
   onKeyDown,
   ...props
-}: Omit<React.ComponentProps<"input">, "type"> & { label: string; shortcut?: boolean }) {
+}: Omit<React.ComponentProps<"input">, "type"> & {
+  label: string;
+  shortcut?: boolean;
+  /** Classes for the `<input>` itself; `className` styles the pill around it. */
+  inputClassName?: string;
+}) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -61,6 +67,7 @@ export function SearchInput({
           "placeholder:text-forum-dark-gray/70",
           // Hide WebKit's built-in clear affordance; it clashes with the border.
           "[&::-webkit-search-cancel-button]:appearance-none",
+          inputClassName,
         )}
         onKeyDown={(e) => {
           if (shortcut && e.key === "Escape") e.currentTarget.blur();
