@@ -101,11 +101,12 @@ export function EventDetailModal({ eventId, onClose }: EventDetailModalProps) {
           </output>
         ) : (
           /*
-            The card scrolls, not the dialog: the close button stays in view
-            while a long description scrolls inside the card. The wrapper
-            carries the card's rounding and shadow so both survive the clip.
+            The card scrolls, not the dialog: its top (actions, org, title)
+            and footer (Calendar, RSVP) stay pinned while the middle scrolls,
+            and the close button stays in view. This wrapper only bounds the
+            card's height and carries its shadow.
           */
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-[24px] shadow-2xl">
+          <div className="flex min-h-0 flex-1 flex-col rounded-[24px] shadow-2xl">
             <EventCard
               id={event.id}
               title={event.title}
@@ -140,6 +141,7 @@ export function EventDetailModal({ eventId, onClose }: EventDetailModalProps) {
               onRsvpToggle={handleRsvp}
               source="map"
               fullDescription
+              className="min-h-0"
             />
           </div>
         )}

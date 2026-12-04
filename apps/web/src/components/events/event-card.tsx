@@ -14,7 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { logInteraction } from "~/actions/interactions";
 import { OrgAvatar } from "~/components/common/org-avatar";
@@ -124,9 +124,12 @@ export interface EventCardProps {
    */
   density?: "default" | "compact" | "wide" | "row";
   /**
-   * Show the whole description, formatted (paragraphs, bullets, links), in
-   * place of the three-line preview and its "See Details" link. The map's
-   * event popup uses this and scrolls the card instead. `default` density only.
+   * The map popup's layout (`default` density only). The whole description,
+   * formatted (paragraphs, bullets, links), replaces the three-line preview
+   * and its "See Details" link; the title is never clamped; and the card
+   * splits into a pinned top (actions, org, title), a scrolling middle and a
+   * pinned footer (attendees, Calendar, RSVP). Give the card a bounded height
+   * (e.g. `min-h-0` inside a `max-h-*` flex column) so the middle can scroll.
    */
   fullDescription?: boolean;
   /** Google Calendar link; renders the Calendar action when supplied. */
@@ -142,6 +145,29 @@ export interface EventCardProps {
   /** Position in the list — for position bias correction */
   position?: number;
   className?: string;
+}
+
+/**
+ * A layout region of the popup card when `wrap` is set; otherwise its
+ * children render straight into the card, exactly as before.
+ */
+function CardPart({
+  wrap,
+  className,
+  partRef,
+  children,
+}: {
+  wrap: boolean;
+  className?: string;
+  partRef?: Ref<HTMLDivElement>;
+  children: ReactNode;
+}) {
+  if (!wrap) return <>{children}</>;
+  return (
+    <div ref={partRef} className={className}>
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -192,6 +218,23 @@ export function EventCard({
   const cardRef = useRef<HTMLDivElement>(null);
   const compact = density === "compact";
   const wide = density === "wide";
+  /** Popup layout: pinned top and footer around a scrolling middle. */
+  const pinned = fullDescription && density === "default";
+
+  // The pinned parts get a divider only while the middle actually scrolls,
+  // so a short event's popup looks like any other card.
+  const middleRef = useRef<HTMLDivElement>(null);
+  const [middleScrolls, setMiddleScrolls] = useState(false);
+  useEffect(() => {
+    const el = middleRef.current;
+    if (!pinned || !el) return;
+    const measure = () => setMiddleScrolls(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    for (const child of el.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, [pinned]);
 
   const hasLocation = Boolean(location);
   const showOriginalLocation = originalLocationDiffers({ locationName: location, locationText });
@@ -756,364 +799,392 @@ export function EventCard({
          renders identically on Explore, My Events, Map and org pages. */
       className={cn(
         "card group relative flex w-full flex-col overflow-hidden",
-        compact ? "gap-2 rounded-xl p-3" : "gap-0.5 rounded-[24px] px-5 pt-4 pb-5",
+        compact
+          ? "gap-2 rounded-xl p-3"
+          : pinned
+            ? "gap-0 rounded-[24px]"
+            : "gap-0.5 rounded-[24px] px-5 pt-4 pb-5",
         className,
       )}
     >
-      {/*
+      <CardPart
+        wrap={pinned}
+        className={cn(
+          "flex shrink-0 flex-col gap-0.5 border-b px-5 pt-4 pb-2 transition-colors",
+          middleScrolls ? "border-forum-medium-gray" : "border-transparent",
+        )}
+      >
+        {/*
         Save, Share, Hide & Expand.
 
         The icon buttons are 32px boxes around a 16px glyph, so they carry 8px
         of internal padding. The negative margins cancel that, putting the
         glyphs on the same left/right edges as the text below.
       */}
-      <div className="-mx-2 flex flex-row justify-between">
-        <div className="flex items-center gap-0.5">
-          {onSaveToggle && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={UTILITY_HOVER}
-              aria-label={isSaved ? `Unsave ${title}` : `Save ${title}`}
-              aria-pressed={isSaved}
-              onClick={async (e) => {
-                e.preventDefault();
-                logInteraction({
-                  itemId: id,
-                  interactionType: "save",
-                  metadata: { source, position },
-                });
-                const wasSaved = isSaved;
-                try {
-                  await onSaveToggle();
-                } catch {
-                  return;
-                }
-                toast(wasSaved ? `Removed ${title} from saved` : `Saved ${title}`);
-              }}
-            >
-              {isSaved ? (
-                <BookmarkCheck className="text-forum-coral" />
-              ) : (
-                <Bookmark className="text-forum-coral" />
-              )}
-            </Button>
-          )}
-          <ShareEventDialog
-            id={id}
-            title={title}
-            information={[datetime, location].filter(Boolean).join(" | ")}
-          >
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={UTILITY_HOVER}
-              aria-label={`Share ${title}`}
-              onClick={() => {
-                logInteraction({
-                  itemId: id,
-                  interactionType: "share",
-                  metadata: { source, position },
-                });
-              }}
-            >
-              <Share2 className="text-forum-coral" />
-            </Button>
-          </ShareEventDialog>
-        </div>
-        <div className="flex items-center gap-0.5">
-          {actionsMenu(UTILITY_HOVER, "text-forum-coral")}
-          <Button
-            asChild
-            variant="ghost"
-            size="icon-sm"
-            className={UTILITY_HOVER}
-            aria-label={`Open ${title}`}
-          >
-            <Link href={`/events/${id}`} onClick={trackClick}>
-              <Maximize2 className="text-forum-coral" />
-            </Link>
-          </Button>
-        </div>
-      </div>
-
-      {/*
-        Org + title, with the event photo as a thumbnail beside them when one
-        exists. A thumbnail rather than a banner keeps cards with and without
-        photos the same height in the grid.
-      */}
-      <div className={cn("flex items-start gap-3", !compact && "mt-3")}>
-        <div className="min-w-0 flex-1">
-          {orgName && (
-            <div className="flex items-center gap-2.5">
-              <OrgAvatar name={orgName} logoUrl={orgLogoUrl} size={compact ? 26 : 40} />
-              <p className="min-w-0 truncate font-dm-sans text-[13px] text-forum-dark-gray">
-                {orgId ? (
-                  <Link
-                    href={`/orgs/${orgId}`}
-                    onClick={(e) => e.stopPropagation()}
-                    className="font-semibold transition-colors hover:text-forum-cerulean"
-                  >
-                    {orgName}
-                  </Link>
-                ) : (
-                  <span className="font-semibold">{orgName}</span>
-                )}
-              </p>
-            </div>
-          )}
-
-          {/* Title — opens in place when `onOpen` is given, otherwise navigates */}
-          {onOpen ? (
-            <button
-              type="button"
-              onClick={() => {
-                trackClick();
-                onOpen();
-              }}
-              className="mt-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forum-cerulean"
-            >
-              <h3
-                className={cn(
-                  "font-serif leading-[1.2] text-black line-clamp-2 hover:underline",
-                  compact ? "text-[17px] font-bold" : "text-[18px]",
-                )}
-              >
-                {title}
-              </h3>
-            </button>
-          ) : (
-            <Link href={`/events/${id}`} onClick={trackClick} className="mt-2 block">
-              <h3
-                className={cn(
-                  "font-serif leading-[1.2] text-black line-clamp-2 hover:underline",
-                  compact ? "text-[17px] font-bold" : "text-[20px] font-semibold",
-                )}
-              >
-                {title}
-              </h3>
-            </Link>
-          )}
-        </div>
-        {!compact && photoUrl && (
-          <img
-            src={photoUrl}
-            alt=""
-            loading="lazy"
-            className="size-[76px] shrink-0 rounded-2xl border border-forum-medium-gray object-cover"
-          />
-        )}
-      </div>
-
-      {/* Location & Time */}
-      <div className="mt-1.5 flex flex-col gap-1">
-        {hasLocation && (
-          <div className="flex items-center gap-1.5">
-            <MapPin size={12} aria-hidden className="shrink-0 text-forum-light-gray" />
-            <span className="truncate font-dm-sans text-[12px] text-forum-dark-gray">
-              {location}
-            </span>
-          </div>
-        )}
-        {showOriginalLocation && (
-          <span className="ml-[18px] truncate font-dm-sans text-[11px] text-forum-light-gray">
-            {locationText}
-          </span>
-        )}
-        <div className="flex items-center gap-1.5">
-          <Clock size={12} aria-hidden className="shrink-0 text-forum-light-gray" />
-          <span className="font-dm-sans text-[12px] text-forum-dark-gray">{datetime}</span>
-        </div>
-      </div>
-
-      {/*
-        Tags. Compact cards stack them vertically and leave a right-hand gutter
-        so the corner avatars never sit on top of a label.
-      */}
-      {tags.length > 0 && (
-        <div
-          className={cn(
-            "mt-2.5 flex gap-1.5",
-            compact
-              ? cn("flex-col items-start", friendsAttending.length > 0 && "pr-20")
-              : "flex-wrap",
-          )}
-        >
-          {tags.slice(0, compact ? 2 : 3).map((tag) => (
-            <span
-              key={tag}
-              className={cn(
-                "rounded-full px-2.5 py-0.5 font-dm-sans text-[12px] text-black",
-                // Figma: free food is pale yellow; every other tag pale turquoise.
-                tag === "free food" ? "bg-forum-yellow-50" : "bg-forum-turquoise-50",
-              )}
-            >
-              {tag}
-            </span>
-          ))}
-        </div>
-      )}
-
-      {/* Friends attending — a corner cluster on compact cards, an inline row elsewhere */}
-      {friendsAttending.length > 0 &&
-        (compact ? (
-          <div className="pointer-events-none absolute right-3 bottom-3">
-            <AvatarStack users={friendsAttending} size={34} max={3} />
-          </div>
-        ) : (
-          <div className="mt-2.5 flex flex-row items-center gap-2">
-            <AvatarStack users={friendsAttending} size={30} max={3} />
-            <p className="font-dm-sans text-[12px] leading-tight text-forum-dark-gray">
-              <span className="font-bold text-forum-coral">
-                {displayedFriendNames.join(", ")}
-                {remainingFriends > 0 && ` ${othersLabel}`}
-              </span>{" "}
-              {goingVerb}
-            </p>
-          </div>
-        ))}
-
-      {/* Description — full card only. Either all of it (the map popup, which
-          scrolls), or clamped to the mock's three lines with "See Details"
-          carrying the rest. */}
-      {!compact && fullDescription && (
-        <RichText text={description} className="mt-2.5 gap-2 text-[12px]" />
-      )}
-      {!compact && !fullDescription && preview && (
-        <>
-          <p className="mt-2.5 font-dm-sans text-[12px] leading-relaxed text-forum-dark-gray line-clamp-3">
-            {preview}
-          </p>
-          <Link
-            href={`/events/${id}`}
-            onClick={trackClick}
-            className="mt-1 self-start font-dm-sans text-[12px] font-medium text-forum-coral hover:underline"
-          >
-            See Details
-          </Link>
-        </>
-      )}
-
-      {/* Owner controls — only passed for events the viewer created. */}
-      {!compact && (editHref || onDelete) && (
-        <div className="mt-2.5 flex items-center gap-3 font-dm-sans text-[12px]">
-          {editHref && (
-            <Link
-              href={editHref}
-              className="inline-flex items-center gap-1 font-medium text-forum-cerulean hover:underline"
-            >
-              <Edit3 size={12} aria-hidden /> Edit
-            </Link>
-          )}
-          {onDelete && (
-            <button
-              type="button"
-              onClick={onDelete}
-              className="inline-flex items-center gap-1 font-medium text-forum-coral hover:underline"
-            >
-              <Trash2 size={12} aria-hidden /> Delete
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Footer actions — right gutter keeps clear of the corner avatar cluster */}
-      {(onRsvpToggle || onLocate || cardCalendarUrl) && (
-        <div
-          /* `mt-auto` pins the actions to the card's bottom edge, so RSVP
-             buttons line up across a grid row even when one card's blurb is
-             shorter than its neighbour's. No effect where cards size to their
-             content, as in the map rail. */
-          className={cn(
-            "mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 pt-3",
-            compact && friendsAttending.length > 0 && "pr-20",
-          )}
-        >
-          {onLocate ? (
-            <button
-              type="button"
-              onClick={onLocate}
-              className="flex items-center gap-1 font-dm-sans text-[11px] font-medium text-forum-cerulean hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forum-cerulean"
-            >
-              <MapPin size={10} aria-hidden />
-              Show on map
-            </button>
-          ) : (
-            /* Avatar stack + "N attending", clickable to see the full list. */
-            (attendees.length > 0 || Boolean(rsvpCount)) && (
-              <div className="flex min-w-0 items-center gap-2">
-                {attendees.length > 0 && <AvatarStack users={attendees} size={24} max={3} />}
-                {rsvpCount ? (
-                  <AttendeesDialog
-                    attendees={attendees}
-                    count={rsvpCount}
-                    friendIds={new Set(friendsAttending.map((f) => f.id))}
-                    /* Sized to the card's own metadata scale — 14px bold black
-                       shouted over the title's own details — and kept on one
-                       line, which is what wrapped to "4 / attending". */
-                    className="whitespace-nowrap text-[12px] font-medium text-forum-dark-gray"
-                  />
-                ) : null}
-              </div>
-            )
-          )}
-
-          {/* Calendar + RSVP, gathered at the card's bottom-right as in the mock. */}
-          <div className="ml-auto flex items-center gap-2">
-            {cardCalendarUrl && (
+        <div className="-mx-2 flex flex-row justify-between">
+          <div className="flex items-center gap-0.5">
+            {onSaveToggle && (
               <Button
-                asChild
-                variant="outline"
-                size="sm"
-                className="text-[11px] font-bold uppercase tracking-wide"
-              >
-                <a href={cardCalendarUrl} target="_blank" rel="noopener noreferrer">
-                  <Plus />
-                  Calendar
-                </a>
-              </Button>
-            )}
-            {onRsvpToggle && (
-              <Button
-                variant={isRsvped ? "cerulean" : "coral"}
-                size="sm"
-                className="text-[11px] font-bold uppercase tracking-wide"
-                aria-pressed={isRsvped}
+                variant="ghost"
+                size="icon-sm"
+                className={UTILITY_HOVER}
+                aria-label={isSaved ? `Unsave ${title}` : `Save ${title}`}
+                aria-pressed={isSaved}
                 onClick={async (e) => {
                   e.preventDefault();
                   logInteraction({
                     itemId: id,
-                    interactionType: "rsvp",
+                    interactionType: "save",
                     metadata: { source, position },
                   });
-                  const wasRsvped = isRsvped;
+                  const wasSaved = isSaved;
                   try {
-                    await onRsvpToggle();
+                    await onSaveToggle();
                   } catch {
                     return;
                   }
-                  // Confirm the action explicitly — the label flip alone was easy
-                  // to miss, especially far down the feed.
-                  if (wasRsvped) {
-                    toast(`Removed your RSVP to ${title}`);
-                  } else {
-                    toast.success(`You're going to ${title}`);
-                  }
+                  toast(wasSaved ? `Removed ${title} from saved` : `Saved ${title}`);
                 }}
               >
-                {isRsvped ? (
-                  <>
-                    <Check />
-                    RSVP'd
-                  </>
+                {isSaved ? (
+                  <BookmarkCheck className="text-forum-coral" />
                 ) : (
-                  "RSVP"
+                  <Bookmark className="text-forum-coral" />
                 )}
               </Button>
             )}
+            <ShareEventDialog
+              id={id}
+              title={title}
+              information={[datetime, location].filter(Boolean).join(" | ")}
+            >
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className={UTILITY_HOVER}
+                aria-label={`Share ${title}`}
+                onClick={() => {
+                  logInteraction({
+                    itemId: id,
+                    interactionType: "share",
+                    metadata: { source, position },
+                  });
+                }}
+              >
+                <Share2 className="text-forum-coral" />
+              </Button>
+            </ShareEventDialog>
+          </div>
+          <div className="flex items-center gap-0.5">
+            {actionsMenu(UTILITY_HOVER, "text-forum-coral")}
+            <Button
+              asChild
+              variant="ghost"
+              size="icon-sm"
+              className={UTILITY_HOVER}
+              aria-label={`Open ${title}`}
+            >
+              <Link href={`/events/${id}`} onClick={trackClick}>
+                <Maximize2 className="text-forum-coral" />
+              </Link>
+            </Button>
           </div>
         </div>
-      )}
+
+        {/*
+        Org + title, with the event photo as a thumbnail beside them when one
+        exists. A thumbnail rather than a banner keeps cards with and without
+        photos the same height in the grid.
+      */}
+        <div className={cn("flex items-start gap-3", !compact && "mt-3")}>
+          <div className="min-w-0 flex-1">
+            {orgName && (
+              <div className="flex items-center gap-2.5">
+                <OrgAvatar name={orgName} logoUrl={orgLogoUrl} size={compact ? 26 : 40} />
+                <p className="min-w-0 truncate font-dm-sans text-[13px] text-forum-dark-gray">
+                  {orgId ? (
+                    <Link
+                      href={`/orgs/${orgId}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="font-semibold transition-colors hover:text-forum-cerulean"
+                    >
+                      {orgName}
+                    </Link>
+                  ) : (
+                    <span className="font-semibold">{orgName}</span>
+                  )}
+                </p>
+              </div>
+            )}
+
+            {/* Title — opens in place when `onOpen` is given, otherwise navigates */}
+            {onOpen ? (
+              <button
+                type="button"
+                onClick={() => {
+                  trackClick();
+                  onOpen();
+                }}
+                className="mt-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forum-cerulean"
+              >
+                <h3
+                  className={cn(
+                    "font-serif leading-[1.2] text-black hover:underline",
+                    !pinned && "line-clamp-2",
+                    compact ? "text-[17px] font-bold" : "text-[18px]",
+                  )}
+                >
+                  {title}
+                </h3>
+              </button>
+            ) : (
+              <Link href={`/events/${id}`} onClick={trackClick} className="mt-2 block">
+                <h3
+                  className={cn(
+                    "font-serif leading-[1.2] text-black hover:underline",
+                    !pinned && "line-clamp-2",
+                    compact ? "text-[17px] font-bold" : "text-[20px] font-semibold",
+                  )}
+                >
+                  {title}
+                </h3>
+              </Link>
+            )}
+          </div>
+          {!compact && photoUrl && (
+            <img
+              src={photoUrl}
+              alt=""
+              loading="lazy"
+              className="size-[76px] shrink-0 rounded-2xl border border-forum-medium-gray object-cover"
+            />
+          )}
+        </div>
+      </CardPart>
+
+      <CardPart
+        wrap={pinned}
+        partRef={middleRef}
+        className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain px-5 pb-2"
+      >
+        {/* Location & Time */}
+        <div className="mt-1.5 flex flex-col gap-1">
+          {hasLocation && (
+            <div className="flex items-center gap-1.5">
+              <MapPin size={12} aria-hidden className="shrink-0 text-forum-light-gray" />
+              <span className="truncate font-dm-sans text-[12px] text-forum-dark-gray">
+                {location}
+              </span>
+            </div>
+          )}
+          {showOriginalLocation && (
+            <span className="ml-[18px] truncate font-dm-sans text-[11px] text-forum-light-gray">
+              {locationText}
+            </span>
+          )}
+          <div className="flex items-center gap-1.5">
+            <Clock size={12} aria-hidden className="shrink-0 text-forum-light-gray" />
+            <span className="font-dm-sans text-[12px] text-forum-dark-gray">{datetime}</span>
+          </div>
+        </div>
+
+        {/*
+        Tags. Compact cards stack them vertically and leave a right-hand gutter
+        so the corner avatars never sit on top of a label.
+      */}
+        {tags.length > 0 && (
+          <div
+            className={cn(
+              "mt-2.5 flex gap-1.5",
+              compact
+                ? cn("flex-col items-start", friendsAttending.length > 0 && "pr-20")
+                : "flex-wrap",
+            )}
+          >
+            {tags.slice(0, compact ? 2 : 3).map((tag) => (
+              <span
+                key={tag}
+                className={cn(
+                  "rounded-full px-2.5 py-0.5 font-dm-sans text-[12px] text-black",
+                  // Figma: free food is pale yellow; every other tag pale turquoise.
+                  tag === "free food" ? "bg-forum-yellow-50" : "bg-forum-turquoise-50",
+                )}
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Friends attending — a corner cluster on compact cards, an inline row elsewhere */}
+        {friendsAttending.length > 0 &&
+          (compact ? (
+            <div className="pointer-events-none absolute right-3 bottom-3">
+              <AvatarStack users={friendsAttending} size={34} max={3} />
+            </div>
+          ) : (
+            <div className="mt-2.5 flex flex-row items-center gap-2">
+              <AvatarStack users={friendsAttending} size={30} max={3} />
+              <p className="font-dm-sans text-[12px] leading-tight text-forum-dark-gray">
+                <span className="font-bold text-forum-coral">
+                  {displayedFriendNames.join(", ")}
+                  {remainingFriends > 0 && ` ${othersLabel}`}
+                </span>{" "}
+                {goingVerb}
+              </p>
+            </div>
+          ))}
+
+        {/* Description — full card only. Either all of it (the map popup, which
+          scrolls), or clamped to the mock's three lines with "See Details"
+          carrying the rest. */}
+        {!compact && fullDescription && (
+          <RichText text={description} className="mt-2.5 gap-2 text-[12px]" />
+        )}
+        {!compact && !fullDescription && preview && (
+          <>
+            <p className="mt-2.5 font-dm-sans text-[12px] leading-relaxed text-forum-dark-gray line-clamp-3">
+              {preview}
+            </p>
+            <Link
+              href={`/events/${id}`}
+              onClick={trackClick}
+              className="mt-1 self-start font-dm-sans text-[12px] font-medium text-forum-coral hover:underline"
+            >
+              See Details
+            </Link>
+          </>
+        )}
+
+        {/* Owner controls — only passed for events the viewer created. */}
+        {!compact && (editHref || onDelete) && (
+          <div className="mt-2.5 flex items-center gap-3 font-dm-sans text-[12px]">
+            {editHref && (
+              <Link
+                href={editHref}
+                className="inline-flex items-center gap-1 font-medium text-forum-cerulean hover:underline"
+              >
+                <Edit3 size={12} aria-hidden /> Edit
+              </Link>
+            )}
+            {onDelete && (
+              <button
+                type="button"
+                onClick={onDelete}
+                className="inline-flex items-center gap-1 font-medium text-forum-coral hover:underline"
+              >
+                <Trash2 size={12} aria-hidden /> Delete
+              </button>
+            )}
+          </div>
+        )}
+      </CardPart>
+
+      <CardPart
+        wrap={pinned}
+        className={cn(
+          "shrink-0 border-t px-5 pb-5 transition-colors",
+          middleScrolls ? "border-forum-medium-gray" : "border-transparent",
+        )}
+      >
+        {/* Footer actions — right gutter keeps clear of the corner avatar cluster */}
+        {(onRsvpToggle || onLocate || cardCalendarUrl) && (
+          <div
+            /* `mt-auto` pins the actions to the card's bottom edge, so RSVP
+             buttons line up across a grid row even when one card's blurb is
+             shorter than its neighbour's. No effect where cards size to their
+             content, as in the map rail. */
+            className={cn(
+              "mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 pt-3",
+              compact && friendsAttending.length > 0 && "pr-20",
+            )}
+          >
+            {onLocate ? (
+              <button
+                type="button"
+                onClick={onLocate}
+                className="flex items-center gap-1 font-dm-sans text-[11px] font-medium text-forum-cerulean hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forum-cerulean"
+              >
+                <MapPin size={10} aria-hidden />
+                Show on map
+              </button>
+            ) : (
+              /* Avatar stack + "N attending", clickable to see the full list. */
+              (attendees.length > 0 || Boolean(rsvpCount)) && (
+                <div className="flex min-w-0 items-center gap-2">
+                  {attendees.length > 0 && <AvatarStack users={attendees} size={24} max={3} />}
+                  {rsvpCount ? (
+                    <AttendeesDialog
+                      attendees={attendees}
+                      count={rsvpCount}
+                      friendIds={new Set(friendsAttending.map((f) => f.id))}
+                      /* Sized to the card's own metadata scale — 14px bold black
+                       shouted over the title's own details — and kept on one
+                       line, which is what wrapped to "4 / attending". */
+                      className="whitespace-nowrap text-[12px] font-medium text-forum-dark-gray"
+                    />
+                  ) : null}
+                </div>
+              )
+            )}
+
+            {/* Calendar + RSVP, gathered at the card's bottom-right as in the mock. */}
+            <div className="ml-auto flex items-center gap-2">
+              {cardCalendarUrl && (
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  className="text-[11px] font-bold uppercase tracking-wide"
+                >
+                  <a href={cardCalendarUrl} target="_blank" rel="noopener noreferrer">
+                    <Plus />
+                    Calendar
+                  </a>
+                </Button>
+              )}
+              {onRsvpToggle && (
+                <Button
+                  variant={isRsvped ? "cerulean" : "coral"}
+                  size="sm"
+                  className="text-[11px] font-bold uppercase tracking-wide"
+                  aria-pressed={isRsvped}
+                  onClick={async (e) => {
+                    e.preventDefault();
+                    logInteraction({
+                      itemId: id,
+                      interactionType: "rsvp",
+                      metadata: { source, position },
+                    });
+                    const wasRsvped = isRsvped;
+                    try {
+                      await onRsvpToggle();
+                    } catch {
+                      return;
+                    }
+                    // Confirm the action explicitly — the label flip alone was easy
+                    // to miss, especially far down the feed.
+                    if (wasRsvped) {
+                      toast(`Removed your RSVP to ${title}`);
+                    } else {
+                      toast.success(`You're going to ${title}`);
+                    }
+                  }}
+                >
+                  {isRsvped ? (
+                    <>
+                      <Check />
+                      RSVP'd
+                    </>
+                  ) : (
+                    "RSVP"
+                  )}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+      </CardPart>
     </div>
   );
 }
