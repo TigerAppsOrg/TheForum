@@ -75,7 +75,7 @@ export function EventDetailModal({ eventId, onClose }: EventDetailModalProps) {
       <DialogContent
         showCloseButton={false}
         overlayClassName="bg-black/30"
-        className="max-h-[85vh] gap-0 overflow-y-auto border-0 bg-transparent p-0 shadow-none sm:max-w-[560px]"
+        className="flex max-h-[85vh] flex-col gap-0 border-0 bg-transparent p-0 shadow-none sm:max-w-[560px]"
       >
         <DialogTitle className="sr-only">{event?.title ?? "Event details"}</DialogTitle>
 
@@ -100,41 +100,50 @@ export function EventDetailModal({ eventId, onClose }: EventDetailModalProps) {
             </span>
           </output>
         ) : (
-          <EventCard
-            id={event.id}
-            title={event.title}
-            orgId={event.orgId}
-            orgName={event.orgName}
-            /*
-             * The shared formatter, not a hand-rolled one. This built
-             * "Wed, Aug 26 · 7:54 AM" while the feed built "Wed, Aug 26 at
-             * 7:54 AM", so the same event read differently depending on where
-             * you opened it — the exact thing this modal exists to avoid.
-             */
-            datetime={formatEventDateTime(event.datetime)}
-            location={formatEventLocation(event)}
-            locationText={event.locationText}
-            description={event.description}
-            tags={event.tags}
-            rsvpCount={event.rsvpCount}
-            attendees={event.attendees}
-            friendsAttending={event.friendsAttending}
-            isSaved={event.isSaved}
-            isRsvped={event.isRsvped}
-            /* The "+ Calendar" action the feed card has — `buildGCalUrl` was
+          /*
+            The card scrolls, not the dialog: its top (actions, org, title)
+            and footer (Calendar, RSVP) stay pinned while the middle scrolls,
+            and the close button stays in view. This wrapper only bounds the
+            card's height and carries its shadow.
+          */
+          <div className="flex min-h-0 flex-1 flex-col rounded-[24px] shadow-2xl">
+            <EventCard
+              id={event.id}
+              title={event.title}
+              orgId={event.orgId}
+              orgName={event.orgName}
+              /*
+               * The shared formatter, not a hand-rolled one. This built
+               * "Wed, Aug 26 · 7:54 AM" while the feed built "Wed, Aug 26 at
+               * 7:54 AM", so the same event read differently depending on where
+               * you opened it — the exact thing this modal exists to avoid.
+               */
+              datetime={formatEventDateTime(event.datetime)}
+              location={formatEventLocation(event)}
+              locationText={event.locationText}
+              description={event.description}
+              tags={event.tags}
+              rsvpCount={event.rsvpCount}
+              attendees={event.attendees}
+              friendsAttending={event.friendsAttending}
+              isSaved={event.isSaved}
+              isRsvped={event.isRsvped}
+              /* The "+ Calendar" action the feed card has — `buildGCalUrl` was
                extracted here for this call site and then never wired up. */
-            calendarUrl={buildGCalUrl({
-              title: event.title,
-              description: event.description,
-              datetime: event.datetime,
-              endDatetime: event.endDatetime,
-              locationName: formatEventLocation(event),
-            })}
-            onSaveToggle={handleSave}
-            onRsvpToggle={handleRsvp}
-            source="map"
-            className="shadow-2xl"
-          />
+              calendarUrl={buildGCalUrl({
+                title: event.title,
+                description: event.description,
+                datetime: event.datetime,
+                endDatetime: event.endDatetime,
+                locationName: formatEventLocation(event),
+              })}
+              onSaveToggle={handleSave}
+              onRsvpToggle={handleRsvp}
+              source="map"
+              fullDescription
+              className="min-h-0"
+            />
+          </div>
         )}
       </DialogContent>
     </Dialog>

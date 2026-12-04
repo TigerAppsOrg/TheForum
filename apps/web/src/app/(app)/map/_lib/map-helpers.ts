@@ -126,8 +126,6 @@ export function getTimelineDays(days: number): {
   /** "03/24" — the timeline's date label. */
   mmdd: string;
   isToday: boolean;
-  /** Mondays get a larger node, marking each week on the timeline. */
-  isWeekStart: boolean;
 }[] {
   const todayKey = toZonedDateKey(new Date());
   return Array.from({ length: days }, (_, i) => {
@@ -140,7 +138,6 @@ export function getTimelineDays(days: number): {
       dayName: anchor.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" }),
       mmdd: `${month}/${day}`,
       isToday: i === 0,
-      isWeekStart: anchor.getUTCDay() === 1,
     };
   });
 }

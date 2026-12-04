@@ -26,7 +26,7 @@ type Handle = "start" | "end";
  * - Drag either end of the turquoise stretch to move it.
  * - With an end focused, ← / → move that end a day.
  *
- * Today and each Monday get a larger node to mark the weeks.
+ * Every day's node is the same size; Today is marked by its label.
  */
 export function TimelineScrubber({
   days,
@@ -138,22 +138,22 @@ export function TimelineScrubber({
   const endDay = timelineDays[end];
 
   return (
-    <div className="flex items-center gap-6 bg-white px-3 py-5 sm:px-6 md:px-10 md:py-8">
+    <div className="relative flex items-center gap-6 bg-white px-3 py-3 sm:px-6 md:px-10 md:py-4">
       {/* Hidden on phones, where the horizontal room matters more */}
       <MapLegend className="hidden shrink-0 sm:flex" />
 
       <div className="scrollbar-hide min-w-0 flex-1 overflow-x-auto">
         <div ref={rowRef} className="relative mx-auto flex w-full min-w-max max-w-[1290px]">
-          {/* Track — vertically centred on the 42px node row */}
+          {/* Track — vertically centred on the 27px node row */}
           <div
             aria-hidden
-            className="absolute top-[14.5px] h-[13px] rounded-[10px] bg-forum-medium-gray"
+            className="absolute top-[7px] h-[13px] rounded-[10px] bg-forum-medium-gray"
             style={{ left: `${cell / 2}%`, right: `${cell / 2}%` }}
           />
           {end > start && (
             <div
               aria-hidden
-              className="absolute top-[14.5px] h-[13px] rounded-[10px] bg-forum-turquoise transition-[left,width] duration-150 ease-out"
+              className="absolute top-[7px] h-[13px] rounded-[10px] bg-forum-turquoise transition-[left,width] duration-150 ease-out"
               style={{ left: `${(start + 0.5) * cell}%`, width: `${(end - start) * cell}%` }}
             />
           )}
@@ -162,7 +162,6 @@ export function TimelineScrubber({
             const events = eventCountByDate.get(day.dateStr) ?? 0;
             const inRange = i >= start && i <= end;
             const handle = handleOf(i);
-            const isLarge = day.isToday || day.isWeekStart;
             const name = day.isToday ? "Today" : day.dayName;
 
             return (
@@ -191,11 +190,10 @@ export function TimelineScrubber({
                 )}
               >
                 {/* Node */}
-                <span className="relative flex h-[42px] items-center justify-center">
+                <span className="relative flex h-[27px] items-center justify-center">
                   <span
                     className={cn(
-                      "rounded-full bg-white transition-all",
-                      isLarge ? "size-[42px] border-[7px]" : "size-[27px] border-[5px]",
+                      "size-[27px] rounded-full border-[5px] bg-white transition-all",
                       inRange
                         ? "border-forum-turquoise"
                         : "border-forum-medium-gray group-hover:border-forum-turquoise/60",
@@ -217,24 +215,25 @@ export function TimelineScrubber({
           })}
         </div>
 
-        <div className="mt-1 flex h-5 items-center justify-center">
-          {/* Announces the current range to screen readers as it changes. */}
-          <output aria-live="polite" className="sr-only">
-            {isFiltered && startDay && endDay
-              ? `Showing events from ${startDay.dayName} ${startDay.mmdd} to ${endDay.dayName} ${endDay.mmdd}`
-              : "Showing events on all dates"}
-          </output>
-          {isFiltered && (
-            <button
-              type="button"
-              onClick={() => onRangeChange(null)}
-              className="rounded font-dm-sans text-[12px] font-medium text-forum-cerulean hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forum-cerulean"
-            >
-              Show all dates
-            </button>
-          )}
-        </div>
+        {/* Announces the current range to screen readers as it changes. */}
+        <output aria-live="polite" className="sr-only">
+          {isFiltered && startDay && endDay
+            ? `Showing events from ${startDay.dayName} ${startDay.mmdd} to ${endDay.dayName} ${endDay.mmdd}`
+            : "Showing events on all dates"}
+        </output>
       </div>
+
+      {/* Sits in the bar's bottom padding rather than reserving a row of its
+          own, so the bar stays the same height whether or not it shows. */}
+      {isFiltered && (
+        <button
+          type="button"
+          onClick={() => onRangeChange(null)}
+          className="absolute right-3 bottom-0.5 rounded font-dm-sans text-[12px] font-medium leading-none text-forum-cerulean hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forum-cerulean sm:right-6 md:right-10 md:bottom-1"
+        >
+          Show all dates
+        </button>
+      )}
     </div>
   );
 }
