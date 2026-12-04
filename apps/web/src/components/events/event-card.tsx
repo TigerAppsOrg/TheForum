@@ -18,6 +18,7 @@ import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { logInteraction } from "~/actions/interactions";
 import { OrgAvatar } from "~/components/common/org-avatar";
+import { RichText } from "~/components/common/rich-text";
 import { AttendeesDialog } from "~/components/events/attendees-dialog";
 import { ShareEventDialog } from "~/components/events/share-event-dialog";
 import { EventActionsMenu } from "~/components/orgs/org-feed-menu";
@@ -122,6 +123,12 @@ export interface EventCardProps {
    * and My Events — render rows inside a bordered, divided list.
    */
   density?: "default" | "compact" | "wide" | "row";
+  /**
+   * Show the whole description, formatted (paragraphs, bullets, links), in
+   * place of the three-line preview and its "See Details" link. The map's
+   * event popup uses this and scrolls the card instead. `default` density only.
+   */
+  fullDescription?: boolean;
   /** Google Calendar link; renders the Calendar action when supplied. */
   calendarUrl?: string;
   /**
@@ -174,6 +181,7 @@ export function EventCard({
   onHideOrg,
   onOpen,
   density = "default",
+  fullDescription = false,
   calendarUrl,
   editHref,
   onDelete,
@@ -965,9 +973,13 @@ export function EventCard({
           </div>
         ))}
 
-      {/* Description — full card only. Clamped to the mock's three lines, with
-          "See Details" carrying the rest. */}
-      {!compact && preview && (
+      {/* Description — full card only. Either all of it (the map popup, which
+          scrolls), or clamped to the mock's three lines with "See Details"
+          carrying the rest. */}
+      {!compact && fullDescription && (
+        <RichText text={description} className="mt-2.5 gap-2 text-[12px]" />
+      )}
+      {!compact && !fullDescription && preview && (
         <>
           <p className="mt-2.5 font-dm-sans text-[12px] leading-relaxed text-forum-dark-gray line-clamp-3">
             {preview}
