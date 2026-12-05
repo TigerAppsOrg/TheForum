@@ -26,6 +26,9 @@ const client =
     // Bounded so one process can't monopolise the server's connection slots.
     max: 10,
     idle_timeout: 20,
+    // Timestamp columns have no timezone and Drizzle reads them as UTC,
+    // so defaultNow() must write UTC clock times too.
+    connection: { TimeZone: "UTC" },
   });
 
 if (process.env.NODE_ENV !== "production") {

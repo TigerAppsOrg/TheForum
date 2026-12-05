@@ -4,7 +4,6 @@ import { Bell } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { acceptFriendRequest, declineFriendRequest } from "~/actions/friends";
 import {
   type NotificationItem,
   getNotifications,
@@ -73,29 +72,6 @@ export function NotificationDropdown() {
     }
   };
 
-  const handleAccept = async (n: NotificationItem) => {
-    const fromUserId = n.payload.fromUserId as string | undefined;
-    try {
-      if (fromUserId) await acceptFriendRequest(fromUserId);
-      toast.success("Friend request accepted");
-    } catch {
-      toast.error("Couldn't accept the request. Please try again.");
-      return;
-    }
-    handleMarkRead(n.id);
-  };
-
-  const handleDecline = async (n: NotificationItem) => {
-    const fromUserId = n.payload.fromUserId as string | undefined;
-    try {
-      if (fromUserId) await declineFriendRequest(fromUserId);
-    } catch {
-      toast.error("Couldn't decline the request. Please try again.");
-      return;
-    }
-    handleMarkRead(n.id);
-  };
-
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -132,8 +108,6 @@ export function NotificationDropdown() {
               <NotificationRow
                 key={n.id}
                 item={n}
-                onAccept={handleAccept}
-                onDecline={handleDecline}
                 onMarkRead={handleMarkRead}
                 onNavigate={(path) => {
                   setOpen(false);
@@ -187,14 +161,10 @@ export function NotificationDropdown() {
 
 function NotificationRow({
   item,
-  onAccept,
-  onDecline,
   onMarkRead,
   onNavigate,
 }: {
   item: NotificationItem;
-  onAccept: (n: NotificationItem) => void;
-  onDecline: (n: NotificationItem) => void;
   onMarkRead: (id: string) => void;
   onNavigate: (path: string) => void;
 }) {
@@ -261,23 +231,17 @@ function NotificationRow({
       </div>
 
       {/* Actions */}
-      {isFriendRequest && !item.read && (
-        <div className="flex flex-col gap-[6px] flex-shrink-0">
-          <button
-            type="button"
-            onClick={() => onAccept(item)}
-            className="px-2.5 py-1 rounded-full bg-forum-cerulean text-white text-[11px] font-bold hover:opacity-90 transition-opacity"
-          >
-            Accept
-          </button>
-          <button
-            type="button"
-            onClick={() => onDecline(item)}
-            className="px-2.5 py-1 rounded-full border border-forum-medium-gray text-[11px] font-bold text-forum-light-gray hover:border-forum-dark-gray transition-colors"
-          >
-            Decline
-          </button>
-        </div>
+      {isFriendRequest && (
+        <button
+          type="button"
+          onClick={() => {
+            onMarkRead(item.id);
+            onNavigate("/friends?tab=requests");
+          }}
+          className="px-2.5 py-1 rounded-full border border-forum-medium-gray text-[11px] font-bold text-forum-light-gray hover:border-forum-dark-gray transition-colors flex-shrink-0"
+        >
+          View
+        </button>
       )}
       {isEventNotif && (
         <button

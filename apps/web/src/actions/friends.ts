@@ -1,6 +1,17 @@
 "use server";
 
-import { and, db, eq, friendships, ilike, ne, notifications, or, users } from "@the-forum/database";
+import {
+  and,
+  db,
+  eq,
+  friendships,
+  ilike,
+  ne,
+  notifications,
+  or,
+  sql,
+  users,
+} from "@the-forum/database";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { auth } from "~/auth";
@@ -170,6 +181,21 @@ export async function getFriendshipStatus(
   return "none";
 }
 
+/** Answering a request on the Friends page clears its unread notification. */
+async function markFriendRequestNotificationsRead(recipientId: string, senderId: string) {
+  await db
+    .update(notifications)
+    .set({ read: true })
+    .where(
+      and(
+        eq(notifications.userId, recipientId),
+        eq(notifications.type, "friend_request"),
+        eq(notifications.read, false),
+        sql`${notifications.payload}->>'fromUserId' = ${senderId}`,
+      ),
+    );
+}
+
 /**
  * Idempotent: repeating a request (double-click, retry) is a no-op, and
  * requesting someone who already requested you accepts theirs.
@@ -207,6 +233,7 @@ export async function sendFriendRequest(friendId: string): Promise<void> {
             eq(friendships.status, "pending"),
           ),
         );
+      await markFriendRequestNotificationsRead(userId, targetId);
       revalidatePath("/friends");
     }
     return;
@@ -236,6 +263,7 @@ export async function sendFriendRequest(friendId: string): Promise<void> {
       payload: {
         fromUserId: userId,
         fromDisplayName: session.user.name ?? "Someone",
+        fromNetId: session.user.netId,
       },
     });
   }
@@ -260,6 +288,8 @@ export async function acceptFriendRequest(fromUserId: string): Promise<void> {
       ),
     );
 
+  await markFriendRequestNotificationsRead(session.user.id, fromId);
+
   revalidatePath("/friends");
 }
 
@@ -278,6 +308,8 @@ export async function declineFriendRequest(fromUserId: string): Promise<void> {
         eq(friendships.status, "pending"),
       ),
     );
+
+  await markFriendRequestNotificationsRead(session.user.id, fromId);
 
   revalidatePath("/friends");
 }
