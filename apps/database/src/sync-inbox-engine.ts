@@ -26,7 +26,12 @@ import {
 import { campusAreaForLocation } from "./campus-regions";
 import { db } from "./db";
 import type { GazetteerPlace, LocationResolverContext } from "./location-resolver";
-import { locationChanged, mapEngineEvent } from "./map-engine-event";
+import {
+  engineEventDescription,
+  legacyEngineEventDescription,
+  locationChanged,
+  mapEngineEvent,
+} from "./map-engine-event";
 import {
   events,
   campusLocations,
@@ -248,6 +253,7 @@ export async function syncEvents(client = engineClient()) {
           status: events.status,
           isPublic: events.isPublic,
           sourceUpdatedAt: events.sourceUpdatedAt,
+          description: events.description,
           announcementCount: events.announcementCount,
           announcedAt: events.announcedAt,
           locationId: events.locationId,
@@ -274,11 +280,18 @@ export async function syncEvents(client = engineClient()) {
       const announcementsCurrent =
         existing?.announcementCount === announcementCount &&
         (existing.announcedAt?.getTime() ?? null) === (announcedAt?.getTime() ?? null);
+      // Full descriptions arrived without an upstream updatedAt bump; refresh rows that still
+      // hold the old summary-only text, but never overwrite a description edited in the Forum.
+      const descriptionCurrent =
+        existing?.description === engineEventDescription(e) ||
+        existing?.description !== legacyEngineEventDescription(e);
       const upstreamCurrent =
         existing?.sourceUpdatedAt &&
         existing.sourceUpdatedAt.getTime() >= new Date(e.updatedAt).getTime();
       const unchangedUpstream =
-        publish === isPublished && upstreamCurrent && (!publish || announcementsCurrent);
+        publish === isPublished &&
+        upstreamCurrent &&
+        (!publish || (announcementsCurrent && descriptionCurrent));
       const retryUnresolvedLocation =
         existing?.locationResolution === "unresolved" && isUpcoming(e);
       // Unchanged upstream and no pending location retry: nothing to write.
