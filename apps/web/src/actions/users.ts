@@ -13,7 +13,9 @@ import { campusRegionSchema, eventTagSchema, parseInput, uniqueEnumArray } from 
 const profileFieldsSchema = z.object({
   classYear: z.string().trim().max(10),
   major: z.string().trim().max(255),
-  isOrgLeader: z.boolean(),
+  // Optional everywhere: no form sends it anymore, and omitted means "leave
+  // the stored value alone" (new users keep the column default, false).
+  isOrgLeader: z.boolean().optional(),
   interests: uniqueEnumArray(eventTagSchema),
   regions: uniqueEnumArray(campusRegionSchema),
   // Optional everywhere: omitted means "leave the stored name alone".
@@ -53,7 +55,7 @@ export async function completeOnboarding(data: {
   classYear: string;
   major: string;
   regions: string[];
-  isOrgLeader: boolean;
+  isOrgLeader?: boolean;
   displayName?: string;
 }) {
   const session = await auth();

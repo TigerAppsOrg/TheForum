@@ -53,7 +53,6 @@ export function SettingsClient({ profile }: { profile: UserProfile }) {
       displayName: profile.displayName,
       classYear: profile.classYear ?? "",
       major: profile.major ?? "",
-      isOrgLeader: profile.isOrgLeader,
       interests: profile.interests.filter(isInterestValue),
       regions: profile.regions.filter(isRegionValue),
     }),
@@ -63,7 +62,6 @@ export function SettingsClient({ profile }: { profile: UserProfile }) {
   const [displayName, setDisplayName] = useState(saved.displayName);
   const [classYear, setClassYear] = useState(saved.classYear);
   const [major, setMajor] = useState(saved.major);
-  const [isOrgLeader, setIsOrgLeader] = useState(saved.isOrgLeader);
   const [interests, setInterests] = useState<string[]>(saved.interests);
   const [regions, setRegions] = useState<string[]>(saved.regions);
 
@@ -75,7 +73,6 @@ export function SettingsClient({ profile }: { profile: UserProfile }) {
     displayName.trim() !== saved.displayName ||
     classYear !== saved.classYear ||
     major !== saved.major ||
-    isOrgLeader !== saved.isOrgLeader ||
     !sameSet(interests, saved.interests) ||
     !sameSet(regions, saved.regions);
 
@@ -88,7 +85,6 @@ export function SettingsClient({ profile }: { profile: UserProfile }) {
           displayName: displayName.trim(),
           classYear,
           major,
-          isOrgLeader,
           interests: interests.filter(isInterestValue),
           regions: regions.filter(isRegionValue),
         });
@@ -251,21 +247,6 @@ export function SettingsClient({ profile }: { profile: UserProfile }) {
             ))}
           </div>
         </fieldset>
-
-        <label className="flex cursor-pointer items-start gap-2.5">
-          <input
-            type="checkbox"
-            checked={isOrgLeader}
-            onChange={(e) => setIsOrgLeader(e.target.checked)}
-            className="mt-0.5 size-4 accent-forum-cerulean"
-          />
-          <span className="text-[13px] text-black">
-            I lead or manage a student organization
-            <span className="block text-xs text-forum-light-gray">
-              Let us know if you help organize events for a student organization.
-            </span>
-          </span>
-        </label>
 
         <div className="flex items-center gap-3 border-t border-forum-border pt-4">
           <Button
