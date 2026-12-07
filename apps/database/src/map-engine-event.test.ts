@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { type MappableEngineEvent, locationChanged, mapEngineEvent } from "./map-engine-event";
+import {
+  type MappableEngineEvent,
+  engineEventDescription,
+  legacyEngineEventDescription,
+  locationChanged,
+  mapEngineEvent,
+} from "./map-engine-event";
 
 const event = (location: MappableEngineEvent["location"]): MappableEngineEvent => ({
   title: "Office hours",
@@ -87,5 +93,30 @@ describe("mapEngineEvent", () => {
       locationText: "McCosh Hall",
       locationResolution: "manual",
     });
+  });
+});
+
+describe("engineEventDescription", () => {
+  const base = { title: "Dinner with Professor Link" };
+
+  test("prefers the full description over the short summary", () => {
+    const summary = "TLDR: Dinner with Professor Link @ the CJL.";
+    const description = `${summary}\n\nCome chat about his work and learn a thing or two... or more!`;
+    expect(engineEventDescription({ ...base, summary, description })).toBe(description);
+    expect(
+      mapEngineEvent({ ...event({ text: "McCosh Hall" }), summary, description }, context)
+        .description,
+    ).toBe(description);
+  });
+
+  test("falls back to the summary, then the title", () => {
+    expect(engineEventDescription({ ...base, summary: "Short", description: "" })).toBe("Short");
+    expect(engineEventDescription({ ...base, summary: null })).toBe(base.title);
+  });
+
+  test("keeps up to the Forum's 20,000-character limit", () => {
+    const long = "x".repeat(25_000);
+    expect(engineEventDescription({ ...base, description: long })).toHaveLength(20_000);
+    expect(legacyEngineEventDescription({ ...base, summary: long })).toHaveLength(5000);
   });
 });

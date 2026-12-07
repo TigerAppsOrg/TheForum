@@ -8,6 +8,8 @@ import {
 export type MappableEngineEvent = {
   title: string;
   summary?: string | null;
+  /** Full text (email body without footer/sign-off, or official description); newer engines only. */
+  description?: string | null;
   startsAt: string;
   endsAt?: string | null;
   updatedAt: string;
@@ -32,6 +34,29 @@ type MapEngineEventContext = {
   locationContext: LocationResolverContext;
   existingLocation?: ExistingEventLocation;
 };
+
+/** Matches the Forum's own limit for event descriptions (apps/web/src/actions/events.ts). */
+const DESCRIPTION_MAX = 20_000;
+
+/**
+ * The Forum description for an engine event: the engine's full `description`, falling back to
+ * its short `summary` (older engines, or an email that announced several events), then the title.
+ */
+export function engineEventDescription(
+  event: Pick<MappableEngineEvent, "title" | "summary" | "description">,
+): string {
+  return (event.description || event.summary || event.title).slice(0, DESCRIPTION_MAX);
+}
+
+/**
+ * What syncs before `description` existed wrote: the summary capped at 5000 characters. A stored
+ * description equal to this has not been edited in the Forum and can be safely replaced.
+ */
+export function legacyEngineEventDescription(
+  event: Pick<MappableEngineEvent, "title" | "summary">,
+): string {
+  return (event.summary || event.title).slice(0, 5000);
+}
 
 export function locationChanged(
   existing: ExistingEventLocation,
@@ -80,7 +105,7 @@ export function mapEngineEvent(event: MappableEngineEvent, ctx: MapEngineEventCo
 
   return {
     title: event.title.slice(0, 200),
-    description: (event.summary || event.title).slice(0, 5000),
+    description: engineEventDescription(event),
     datetime: new Date(event.startsAt),
     endDatetime: event.endsAt ? new Date(event.endsAt) : null,
     ...location,

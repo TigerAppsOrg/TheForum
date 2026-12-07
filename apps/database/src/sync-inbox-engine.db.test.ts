@@ -23,6 +23,7 @@ test.skipIf(!url)(
       status: "active",
       title: id,
       summary: "Lifecycle fixture",
+      description: "Lifecycle fixture",
       startsAt: new Date(now + days * 86400_000).toISOString(),
       endsAt: null,
       timePrecision: "exact",
@@ -126,6 +127,90 @@ test.skipIf(!url)(
       await syncEvents(client);
       expect((await read(active))?.status).toBe("draft");
       expect(await read(old)).toBeUndefined();
+    } finally {
+      await m.db.delete(m.events).where(m.inArray(m.events.sourceMessageId, keys));
+    }
+  },
+);
+
+test.skipIf(!url)(
+  "full descriptions replace summary-only text without overwriting Forum edits",
+  async () => {
+    const { syncEvents, syncLocations } = await import("./sync-inbox-engine");
+    const prefix = crypto.randomUUID();
+    const summary = "TLDR: Dinner with Professor Link @ the CJL.";
+    const fixture = (id: string): EngineEvent => ({
+      id: `${prefix}-${id}`,
+      status: "active",
+      title: `Dinner ${id}`,
+      summary,
+      // An engine from before `description` existed.
+      description: undefined as unknown as string,
+      startsAt: new Date(Date.now() + 86400_000).toISOString(),
+      endsAt: null,
+      timePrecision: "exact",
+      location: {
+        text: "TBA",
+        id: null,
+        name: null,
+        latitude: null,
+        longitude: null,
+        room: null,
+        online: false,
+      },
+      tags: [],
+      freeFood: false,
+      rsvpUrl: null,
+      host: null,
+      confidence: 1,
+      publishable: true,
+      extractionVersion: "fixture",
+      imageUrl: null,
+      announcements: { emails: 1, listservs: [], firstAnnouncedAt: null },
+      series: null,
+      duplicateOf: null,
+      source: {
+        kind: "listserv",
+        messageId: null,
+        subject: null,
+        sender: null,
+        sentAt: null,
+        listservs: [],
+        url: null,
+        archiveUrl: null,
+      },
+      updatedAt: new Date(Date.now() - 1000).toISOString(),
+      revision: 1,
+    });
+    const untouched = fixture("untouched");
+    const edited = fixture("edited");
+    const upstream = [untouched, edited];
+    const client = {
+      locations: async () => ({ locations: [] }),
+      eventChanges: async (cursor: number) => ({ changes: cursor === 0 ? upstream : [], next: 1 }),
+    } as unknown as Parameters<typeof syncEvents>[0];
+    const keys = upstream.map((event) => `ie:${event.id}`);
+    const description = async (event: EngineEvent) =>
+      (
+        await m.db
+          .select({ description: m.events.description })
+          .from(m.events)
+          .where(m.eq(m.events.sourceMessageId, `ie:${event.id}`))
+      )[0]?.description;
+    try {
+      await syncLocations(client);
+      await syncEvents(client);
+      expect(await description(untouched)).toBe(summary);
+      await m.db
+        .update(m.events)
+        .set({ description: "Edited in the Forum" })
+        .where(m.eq(m.events.sourceMessageId, `ie:${edited.id}`));
+      // The engine now sends full text, without bumping updatedAt.
+      const full = `${summary}\n\nCome chat about his work and learn a thing or two... or more!`;
+      for (const e of upstream) e.description = full;
+      await syncEvents(client);
+      expect(await description(untouched)).toBe(full);
+      expect(await description(edited)).toBe("Edited in the Forum");
     } finally {
       await m.db.delete(m.events).where(m.inArray(m.events.sourceMessageId, keys));
     }
