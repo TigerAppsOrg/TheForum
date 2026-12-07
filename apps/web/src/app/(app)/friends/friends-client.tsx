@@ -67,9 +67,10 @@ interface FriendsClientProps {
     incoming: FriendRequest[];
     outgoing: FriendRequest[];
   };
+  initialTab: "friends" | "requests";
 }
 
-export function FriendsClient({ initialFriends, initialPending }: FriendsClientProps) {
+export function FriendsClient({ initialFriends, initialPending, initialTab }: FriendsClientProps) {
   const [isPending, startTransition] = useTransition();
   const [friends, setFriends] = useState(initialFriends);
   const [pending, setPending] = useState(initialPending);
@@ -79,7 +80,7 @@ export function FriendsClient({ initialFriends, initialPending }: FriendsClientP
   const [sentIds, setSentIds] = useState<Set<string>>(
     new Set(initialPending.outgoing.map((r) => r.id)),
   );
-  const [activeTab, setActiveTab] = useState<"friends" | "requests">("friends");
+  const [activeTab, setActiveTab] = useState(initialTab);
   // Kept after the dialog closes so its text doesn't blank out mid-animation.
   const [removeTarget, setRemoveTarget] = useState<FriendProfile | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);

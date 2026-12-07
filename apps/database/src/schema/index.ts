@@ -17,6 +17,16 @@ import {
 
 // ── Enums ─────────────────────────────────────────────────
 
+export const locationResolutionEnum = pgEnum("location_resolution", [
+  "engine",
+  "online",
+  "alias",
+  "gazetteer",
+  "fuzzy",
+  "manual",
+  "unresolved",
+]);
+
 export const eventTagEnum = pgEnum("event_tag", [
   "free food",
   "career",
@@ -143,6 +153,7 @@ export const userRegions = pgTable(
 );
 
 export const campusLocations = pgTable("campus_locations", {
+  area: campusRegionEnum("area"),
   id: varchar("id", { length: 100 }).primaryKey(),
   name: varchar("name", { length: 255 }).notNull(),
   latitude: doublePrecision("latitude").notNull(),
@@ -150,33 +161,65 @@ export const campusLocations = pgTable("campus_locations", {
   category: locationCategoryEnum("category").notNull(),
 });
 
-export const organizations = pgTable("organizations", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  name: varchar("name", { length: 255 }).notNull().unique(),
-  description: text("description"),
-  logoUrl: text("logo_url"),
-  category: orgCategoryEnum("category").notNull(),
-  /** Null for organizations imported from MyPrincetonU (no Forum user created them). */
-  creatorId: uuid("creator_id").references(() => users.id),
-  /** 'myprincetonu' (synced from InboxEngine) or 'manual' (created in The Forum). */
-  source: varchar("source", { length: 20 }).default("manual").notNull(),
-  /** Stable InboxEngine organization ID, e.g. "mpu:52941" for MyPrincetonU group 52941. */
-  externalId: varchar("external_id", { length: 64 }).unique(),
-  acronym: varchar("acronym", { length: 40 }),
-  tagline: text("tagline"),
-  groupType: varchar("group_type", { length: 120 }),
-  /** The organization's MyPrincetonU group page. */
-  groupUrl: text("group_url"),
-  website: text("website"),
-  contactEmail: varchar("contact_email", { length: 255 }),
-  /** { instagram?, facebook?, linkedin?, twitter?, youtube? } → URLs */
-  socials: jsonb("socials").$type<Record<string, string>>().default({}).notNull(),
-  /** Member count reported by MyPrincetonU (not Forum users). */
-  memberCount: integer("member_count"),
-  syncedAt: timestamp("synced_at"),
+export const locationAliases = pgTable("location_aliases", {
+  aliasNormalized: varchar("alias_normalized", { length: 250 }).primaryKey(),
+  locationId: varchar("location_id", { length: 100 })
+    .notNull()
+    .references(() => campusLocations.id, { onDelete: "cascade" }),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+export const organizations = pgTable(
+  "organizations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    name: varchar("name", { length: 255 }).notNull().unique(),
+    description: text("description"),
+    logoUrl: text("logo_url"),
+    category: orgCategoryEnum("category").notNull(),
+    /** Null for organizations imported from MyPrincetonU (no Forum user created them). */
+    creatorId: uuid("creator_id").references(() => users.id),
+    /** 'myprincetonu' (synced from InboxEngine) or 'manual' (created in The Forum). */
+    source: varchar("source", { length: 20 }).default("manual").notNull(),
+    /** Stable InboxEngine organization ID, e.g. "mpu:52941" for MyPrincetonU group 52941. */
+    externalId: varchar("external_id", { length: 64 }).unique(),
+    acronym: varchar("acronym", { length: 40 }),
+    tagline: text("tagline"),
+    groupType: varchar("group_type", { length: 120 }),
+    /** The organization's MyPrincetonU group page. */
+    groupUrl: text("group_url"),
+    website: text("website"),
+    contactEmail: varchar("contact_email", { length: 255 }),
+    /** { instagram?, facebook?, linkedin?, twitter?, youtube? } → URLs */
+    socials: jsonb("socials").$type<Record<string, string>>().default({}).notNull(),
+    /** Member count reported by MyPrincetonU (not Forum users). */
+    memberCount: integer("member_count"),
+    syncedAt: timestamp("synced_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("organizations_name_id_idx").on(t.name, t.id),
+    index("organizations_members_id_idx").on(
+      sql`coalesce(${t.memberCount}, '-2147483649'::bigint) desc nulls last`,
+      t.id.desc(),
+    ),
+    index("organizations_created_at_id_idx").on(t.createdAt.desc(), t.id.desc()),
+    // Category-filtered pages can seek without scanning unrelated categories.
+    index("organizations_category_name_id_idx").on(t.category, t.name, t.id),
+    index("organizations_category_members_id_idx").on(
+      t.category,
+      sql`coalesce(${t.memberCount}, '-2147483649'::bigint) desc nulls last`,
+      t.id.desc(),
+    ),
+    index("organizations_category_created_at_id_idx").on(
+      t.category,
+      t.createdAt.desc(),
+      t.id.desc(),
+    ),
+  ],
+);
 
 export const orgMembers = pgTable(
   "org_members",
@@ -258,10 +301,14 @@ export const events = pgTable(
     source: varchar("source", { length: 20 }).default("manual").notNull(),
     /** For imported events: "ie:<InboxEngine event id>". */
     sourceMessageId: varchar("source_message_id", { length: 255 }).unique(),
+    /** Last InboxEngine revision applied, independent of local edits. */
+    sourceUpdatedAt: timestamp("source_updated_at"),
     /** Where an imported event came from (MyPrincetonU page or the source email). */
     sourceUrl: text("source_url"),
     /** Room or free-text place beyond the campus location ("Room 104", "Zoom"). */
     locationDetail: varchar("location_detail", { length: 200 }),
+    locationText: varchar("location_text", { length: 300 }),
+    locationResolution: locationResolutionEnum("location_resolution").notNull(),
     /**
      * How many campus listserv emails announced this event (its own source
      * email plus folded-in reminders), from InboxEngine. 0 for unannounced
@@ -579,6 +626,17 @@ export const savedEventsRelations = relations(savedEvents, ({ one }) => ({
   event: one(events, {
     fields: [savedEvents.eventId],
     references: [events.id],
+  }),
+}));
+
+export const locationAliasesRelations = relations(locationAliases, ({ one }) => ({
+  location: one(campusLocations, {
+    fields: [locationAliases.locationId],
+    references: [campusLocations.id],
+  }),
+  creator: one(users, {
+    fields: [locationAliases.createdBy],
+    references: [users.id],
   }),
 }));
 
