@@ -26,6 +26,9 @@ const client =
     // Bounded so one process can't monopolise the server's connection slots.
     max: 10,
     idle_timeout: 20,
+    // Timestamp columns have no timezone and Drizzle reads them as UTC,
+    // so defaultNow() must write UTC clock times too.
+    connection: { TimeZone: "UTC" },
   });
 
 if (process.env.NODE_ENV !== "production") {
@@ -33,5 +36,10 @@ if (process.env.NODE_ENV !== "production") {
 }
 
 export const db = drizzle(client, { schema });
+
+/** Close the Postgres pool for one-shot scripts. Do not call from the web app. */
+export function closeDb() {
+  return client.end();
+}
 
 export type Database = typeof db;

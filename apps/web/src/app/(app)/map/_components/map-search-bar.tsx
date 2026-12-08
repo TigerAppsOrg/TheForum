@@ -10,12 +10,14 @@ interface MapSearchBarProps {
 export function MapSearchBar({ value, onChange }: MapSearchBarProps) {
   return (
     <SearchInput
-      label="Find events on the map"
-      placeholder="Find events"
+      label="Search events or locations on the map"
+      placeholder="Search events or locations"
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      // Floats over the map — needs the translucent backdrop the docked field doesn't.
-      className="bg-white/95 shadow-lg shadow-black/5 backdrop-blur-sm"
+      // Figma searchbar: a near-white rounded rectangle with a soft offset
+      // shadow, hovering over the map.
+      className="h-[42px] rounded-[15px] border-forum-bg bg-forum-bg pr-[22px] pl-[17px] shadow-[5px_5px_5px_rgba(0,0,0,0.05)]"
+      inputClassName="text-[16px] md:text-[18px] placeholder:text-forum-dark-gray"
     />
   );
 }

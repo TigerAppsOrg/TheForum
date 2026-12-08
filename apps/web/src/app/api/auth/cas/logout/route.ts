@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { buildLogoutUrl } from "~/lib/cas";
 import { casBaseUrl, getAppOrigin } from "~/lib/cas-server";
+import { EVENT_FILTERS_COOKIE } from "~/lib/event-filters";
 
 export const dynamic = "force-dynamic";
 
@@ -12,11 +13,13 @@ export const dynamic = "force-dynamic";
  * redirect target, and we then end the Princeton CAS SSO session too, so the
  * next person on a shared computer isn't silently signed back in.
  *
- * This route itself changes no state on our side.
+ * Besides that, it only clears the shared Map/Explore filters, so the next
+ * person to sign in on this browser starts unfiltered.
  */
 export function GET(req: NextRequest) {
   const origin = getAppOrigin(req.headers, req.nextUrl.protocol);
   const res = NextResponse.redirect(buildLogoutUrl(casBaseUrl, `${origin}/`), 302);
   res.headers.set("Cache-Control", "no-store");
+  res.cookies.delete({ name: EVENT_FILTERS_COOKIE, path: "/" });
   return res;
 }

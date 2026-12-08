@@ -28,6 +28,9 @@ import {
 import { toggleFollowOrg, unblockOrg } from "~/actions/orgs";
 import { OrgAvatar } from "~/components/common/org-avatar";
 import { RichText } from "~/components/common/rich-text";
+
+import { ShareEventDialog } from "~/components/events/share-event-dialog";
+
 import { AttendeesDialog } from "~/components/events/attendees-dialog";
 import { EventCoverArt } from "~/components/events/event-cover-art";
 import { MiniEventList } from "~/components/events/mini-event-list";
@@ -44,8 +47,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "~/components/ui/dialog";
+import { env } from "~/env";
 import { buildGCalUrl } from "~/lib/calendar";
-import { formatLongDate, formatTime } from "~/lib/date-format";
+import { formatEventDateTime, formatLongDate, formatTime } from "~/lib/date-format";
+import { formatEventLocation, originalLocationDiffers } from "~/lib/event-location";
 import { eventPhotoUrl } from "~/lib/event-media";
 import { cn } from "~/lib/utils";
 
@@ -103,20 +108,6 @@ export function EventDetailClient({ event, similarEvents }: EventDetailClientPro
         toast.error("Couldn't update saved events. Please try again.");
       }
     });
-  };
-
-  const handleShare = async () => {
-    const url = `${window.location.origin}/events/${event.id}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: event.title, url });
-      } else {
-        await navigator.clipboard.writeText(url);
-        toast.success("Link copied to clipboard");
-      }
-    } catch {
-      // Dismissing the share sheet rejects; nothing to report.
-    }
   };
 
   /* Following unhides; hiding unfollows — mirrored locally. */
@@ -184,6 +175,11 @@ export function EventDetailClient({ event, similarEvents }: EventDetailClientPro
   const when = `${formatTime(event.datetime)}${
     event.endDatetime ? ` – ${formatTime(event.endDatetime)}` : ""
   } ET`;
+  const location = formatEventLocation(event);
+  const showOriginalLocation = originalLocationDiffers(event);
+  // The "Read the email" link is staging-only; MyPrincetonU links always show.
+  const showSourceLink =
+    !!event.sourceUrl && (event.source === "myprincetonu" || env.NEXT_PUBLIC_SHOW_EMAIL_LINK);
 
   return (
     <PageShell width="content">
@@ -243,9 +239,9 @@ export function EventDetailClient({ event, similarEvents }: EventDetailClientPro
               <span className="sr-only">Location</span>
             </dt>
             <dd>
-              {event.locationName}
-              {event.locationDetail && (
-                <span className="text-forum-light-gray"> · {event.locationDetail}</span>
+              {location}
+              {showOriginalLocation && (
+                <span className="block text-forum-light-gray">{event.locationText}</span>
               )}
             </dd>
             {event.externalLink && (
@@ -302,9 +298,17 @@ export function EventDetailClient({ event, similarEvents }: EventDetailClientPro
                 <Calendar /> Add to calendar
               </a>
             </Button>
-            <Button variant="outline" size="sm" onClick={handleShare}>
-              <Share2 /> Share
-            </Button>
+            <ShareEventDialog
+              id={event.id}
+              title={event.title}
+              information={[formatEventDateTime(event.datetime), formatEventLocation(event)]
+                .filter(Boolean)
+                .join(" | ")}
+            >
+              <Button variant="outline" size="sm">
+                <Share2 /> Share
+              </Button>
+            </ShareEventDialog>
             {event.orgId && event.orgName && (
               <EventActionsMenu
                 eventTitle={event.title}
@@ -365,11 +369,11 @@ export function EventDetailClient({ event, similarEvents }: EventDetailClientPro
                 {event.source === "myprincetonu"
                   ? "Official event from MyPrincetonU"
                   : "Found in a campus listserv email"}
-                {event.sourceUrl && (
+                {showSourceLink && (
                   <>
                     {" · "}
                     <a
-                      href={event.sourceUrl}
+                      href={event.sourceUrl ?? undefined}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-forum-cerulean hover:underline"

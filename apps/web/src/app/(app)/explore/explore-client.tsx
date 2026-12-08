@@ -11,8 +11,14 @@ import {
   toggleSave,
 } from "~/actions/events";
 import { toggleFollowOrg } from "~/actions/orgs";
+import { ResetFiltersButton } from "~/components/common/reset-filters-button";
 import { SearchInput } from "~/components/common/search-input";
 import { EmptyState, ErrorState, EventCardSkeletonList } from "~/components/common/states";
+import {
+  ActivityFilterPills,
+  toggleActivityFilter,
+} from "~/components/events/activity-filter-pills";
+import { DateRangeFilter } from "~/components/events/date-range-filter";
 import { EventCard } from "~/components/events/event-card";
 import { EventCollection, EventViewToggle } from "~/components/events/event-collection";
 import { EventFilters } from "~/components/events/event-filters";
@@ -21,9 +27,19 @@ import { MiniEventList } from "~/components/events/mini-event-list";
 import { Greeting } from "~/components/layout/greeting";
 import { PageShell, SectionHeading } from "~/components/layout/page-shell";
 import { hideOrgWithUndo } from "~/components/orgs/org-feed-menu";
+import { useEventFilters } from "~/components/providers/event-filters-provider";
 import { Button } from "~/components/ui/button";
 import { buildGCalUrl } from "~/lib/calendar";
 import { formatRelativeDay } from "~/lib/date-format";
+import {
+  type ActivityFilterKey,
+  type DateRange,
+  NO_EVENT_FILTERS,
+  type SharedEventFilters,
+  hasActiveEventFilters,
+  serializeEventFilters,
+  sharedFeedParams,
+} from "~/lib/event-filters";
 import { DEFAULT_FEED_SORT, FEED_SORTS, type FeedSort } from "~/lib/feed-ranking";
 import { useEventView } from "~/lib/use-event-view";
 
@@ -47,6 +63,8 @@ interface ExploreClientProps {
   savedEvents: FeedEvent[];
   friendsEvents: FriendsEvent[];
   initialSearch?: string;
+  /** The shared Map/Explore filters the server fetched the first page with. */
+  initialSharedFilters: SharedEventFilters;
   /** First name to greet by, or null for a plain "Hello," (see ~/lib/greeting-name). */
   greetingName: string | null;
   userAvatarUrl?: string | null;
@@ -63,9 +81,16 @@ export function ExploreClient({
   savedEvents,
   friendsEvents,
   initialSearch = "",
+  initialSharedFilters,
   greetingName,
   userAvatarUrl,
 }: ExploreClientProps) {
+  /** Dates, Friends Going and Happening Now — shared with the Map, kept across pages. */
+  const {
+    filters: sharedFilters,
+    setFilters: setSharedFilters,
+    resetFilters: resetSharedFilters,
+  } = useEventFilters();
   /*
    * Straight from the server, with no demo-event fallback. Substituting a fake
    * event when the feed came back empty meant the empty state could never
@@ -114,10 +139,16 @@ export function ExploreClient({
    */
   const latestRequest = useRef(0);
   /** Filters, search and sort the current list was fetched with; "Load more" must reuse them. */
-  const currentQuery = useRef<{ filters: string[]; search: string; sort: FeedSort }>({
+  const currentQuery = useRef<{
+    filters: string[];
+    search: string;
+    sort: FeedSort;
+    shared: SharedEventFilters;
+  }>({
     filters: [],
     search: initialSearch.trim(),
     sort: initialSort,
+    shared: initialSharedFilters,
   });
 
   /** Drop a queued debounced search — it carries whatever filters were active when it was armed. */
@@ -128,32 +159,36 @@ export function ExploreClient({
     }
   }, []);
 
-  const refreshEvents = useCallback((filters: string[], search: string, sort: FeedSort) => {
-    const requestId = ++latestRequest.current;
-    currentQuery.current = { filters, search, sort };
-    setIsLoadingMore(false);
-    startTransition(async () => {
-      try {
-        const result = await getFeedEvents({
-          tags: filters.length > 0 ? filters : undefined,
-          search: search || undefined,
-          sort,
-        });
-        if (requestId !== latestRequest.current) return;
-        setEvents(result.events);
-        setTotal(result.total);
-        setNextOffset(result.nextOffset);
-        setRemaining(result.remaining);
-        setAsOf(result.asOf);
-        setLoadError(false);
-      } catch {
-        if (requestId !== latestRequest.current) return;
-        // Surfaced as an ErrorState with a retry rather than an empty feed,
-        // which reads as "no events" and is a very different thing.
-        setLoadError(true);
-      }
-    });
-  }, []);
+  const refreshEvents = useCallback(
+    (filters: string[], search: string, sort: FeedSort, shared: SharedEventFilters) => {
+      const requestId = ++latestRequest.current;
+      currentQuery.current = { filters, search, sort, shared };
+      setIsLoadingMore(false);
+      startTransition(async () => {
+        try {
+          const result = await getFeedEvents({
+            tags: filters.length > 0 ? filters : undefined,
+            search: search || undefined,
+            sort,
+            ...sharedFeedParams(shared),
+          });
+          if (requestId !== latestRequest.current) return;
+          setEvents(result.events);
+          setTotal(result.total);
+          setNextOffset(result.nextOffset);
+          setRemaining(result.remaining);
+          setAsOf(result.asOf);
+          setLoadError(false);
+        } catch {
+          if (requestId !== latestRequest.current) return;
+          // Surfaced as an ErrorState with a retry rather than an empty feed,
+          // which reads as "no events" and is a very different thing.
+          setLoadError(true);
+        }
+      });
+    },
+    [],
+  );
 
   /*
    * Append the next page. Shares `latestRequest` with `refreshEvents`, so a
@@ -163,13 +198,14 @@ export function ExploreClient({
    */
   const loadMore = useCallback(async () => {
     const requestId = latestRequest.current;
-    const { filters, search, sort } = currentQuery.current;
+    const { filters, search, sort, shared } = currentQuery.current;
     setIsLoadingMore(true);
     try {
       const result = await getFeedEvents({
         tags: filters.length > 0 ? filters : undefined,
         search: search || undefined,
         sort,
+        ...sharedFeedParams(shared),
         offset: nextOffset,
         asOf,
       });
@@ -199,12 +235,13 @@ export function ExploreClient({
    */
   const refreshCounts = useCallback(async () => {
     const requestId = latestRequest.current;
-    const { filters, search, sort } = currentQuery.current;
+    const { filters, search, sort, shared } = currentQuery.current;
     try {
       const result = await getFeedEvents({
         tags: filters.length > 0 ? filters : undefined,
         search: search || undefined,
         sort,
+        ...sharedFeedParams(shared),
         offset: nextOffset,
         limit: 1,
         asOf,
@@ -274,8 +311,8 @@ export function ExploreClient({
           // loaded any more — fetch again rather than leave them missing.
           if (eventsRef.current.some((e) => e.orgId === orgId)) void refreshCounts();
           else {
-            const { filters, search, sort } = currentQuery.current;
-            refreshEvents(filters, search, sort);
+            const { filters, search, sort, shared } = currentQuery.current;
+            refreshEvents(filters, search, sort, shared);
           }
         },
         onFollowRestored: () => setFollowingOrg(orgId, true),
@@ -301,10 +338,44 @@ export function ExploreClient({
        * already carries the current query, so nothing is lost by dropping it.
        */
       cancelPendingSearch();
-      refreshEvents(next, searchQuery.trim(), sort);
+      refreshEvents(next, searchQuery.trim(), sort, sharedFilters);
     },
-    [activeFilters, searchQuery, sort, refreshEvents, cancelPendingSearch],
+    [activeFilters, searchQuery, sort, sharedFilters, refreshEvents, cancelPendingSearch],
   );
+
+  /** Dates / Friends Going / Happening Now changed here — shared state, then refetch. */
+  const applySharedFilters = useCallback(
+    (next: SharedEventFilters) => {
+      setSharedFilters(next);
+      cancelPendingSearch();
+      refreshEvents(activeFilters, searchQuery.trim(), sort, next);
+    },
+    [activeFilters, searchQuery, sort, setSharedFilters, refreshEvents, cancelPendingSearch],
+  );
+
+  const handleActivityToggle = useCallback(
+    (key: ActivityFilterKey) => applySharedFilters(toggleActivityFilter(sharedFilters, key)),
+    [applySharedFilters, sharedFilters],
+  );
+
+  const handleRangeChange = useCallback(
+    (range: DateRange | null) => applySharedFilters({ ...sharedFilters, range }),
+    [applySharedFilters, sharedFilters],
+  );
+
+  /*
+   * Explore can be restored from Next's client cache (Back/Forward) with a
+   * first page fetched under older shared filters — say, before you changed
+   * the dates on the Map. If what the server used no longer matches, refetch.
+   */
+  const checkedSharedOnMount = useRef(false);
+  useEffect(() => {
+    if (checkedSharedOnMount.current) return;
+    checkedSharedOnMount.current = true;
+    if (serializeEventFilters(sharedFilters) !== serializeEventFilters(initialSharedFilters)) {
+      refreshEvents([], initialSearch.trim(), initialSort, sharedFilters);
+    }
+  }, [sharedFilters, initialSharedFilters, initialSearch, initialSort, refreshEvents]);
 
   /*
    * Sort: kept in the URL (`?sort=`, omitted for the default) so it survives
@@ -326,9 +397,9 @@ export function ExploreClient({
       else url.searchParams.set("sort", next);
       window.history.replaceState(window.history.state, "", url);
       cancelPendingSearch();
-      refreshEvents(activeFilters, searchQuery.trim(), next);
+      refreshEvents(activeFilters, searchQuery.trim(), next, sharedFilters);
     },
-    [activeFilters, searchQuery, refreshEvents, cancelPendingSearch],
+    [activeFilters, searchQuery, sharedFilters, refreshEvents, cancelPendingSearch],
   );
 
   // A visit without `?sort=` picks up the sort this browser last used.
@@ -354,11 +425,26 @@ export function ExploreClient({
       setSearchQuery(value);
       if (searchTimeout.current) clearTimeout(searchTimeout.current);
       searchTimeout.current = setTimeout(() => {
-        refreshEvents(activeFilters, value.trim(), sort);
+        refreshEvents(activeFilters, value.trim(), sort, sharedFilters);
       }, 300);
     },
-    [activeFilters, sort, refreshEvents],
+    [activeFilters, sort, sharedFilters, refreshEvents],
   );
+
+  /** The reset button: search, topics and the shared filters all cleared. */
+  const handleResetFilters = useCallback(() => {
+    cancelPendingSearch();
+    setSearchQuery("");
+    setActiveFilters([]);
+    resetSharedFilters();
+    // A search that arrived in the URL (`?search=`) is cleared too.
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("search")) {
+      url.searchParams.delete("search");
+      window.history.replaceState(window.history.state, "", url);
+    }
+    refreshEvents([], "", sort, NO_EVENT_FILTERS);
+  }, [sort, resetSharedFilters, refreshEvents, cancelPendingSearch]);
 
   /*
    * Flip the card first so the bookmark reacts on click, then reconcile with
@@ -423,7 +509,9 @@ export function ExploreClient({
       ? `${formatRelativeDay(new Date(event.rawDatetime)).replace(/^on /, "")} · ${event.location}`
       : `${event.datetime} · ${event.location}`;
 
-  const filtered = Boolean(searchQuery.trim() || activeFilters.length > 0);
+  const filtered = Boolean(
+    searchQuery.trim() || activeFilters.length > 0 || hasActiveEventFilters(sharedFilters),
+  );
 
   /*
    * Figma Home: greeting, pill search, topic chips, then the feed as cards
@@ -436,14 +524,25 @@ export function ExploreClient({
       <Greeting name={greetingName} />
 
       <div className="mb-4 flex flex-col gap-3">
-        <SearchInput
-          label="Search events"
-          shortcut
-          placeholder="Search for events, places or organizations"
-          value={searchQuery}
-          onChange={(e) => handleSearchChange(e.target.value)}
-        />
+        <div className="flex items-center gap-2">
+          <SearchInput
+            label="Search events"
+            shortcut
+            placeholder="Search for events, places or organizations"
+            value={searchQuery}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            className="min-w-0 flex-1"
+          />
+          <ResetFiltersButton
+            onReset={handleResetFilters}
+            disabled={!filtered}
+            className="size-11 rounded-full"
+          />
+        </div>
+        {/* Shared with the Map — the same chips, the same state. */}
+        <ActivityFilterPills filters={sharedFilters} onToggle={handleActivityToggle} />
         <EventFilters activeFilters={activeFilters} onFilterToggle={handleFilterToggle} />
+        <DateRangeFilter range={sharedFilters.range} onChange={handleRangeChange} />
       </div>
 
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_260px]">
@@ -470,7 +569,7 @@ export function ExploreClient({
               description="Something went wrong fetching the feed."
               onRetry={() => {
                 cancelPendingSearch();
-                refreshEvents(activeFilters, searchQuery.trim(), sort);
+                refreshEvents(activeFilters, searchQuery.trim(), sort, sharedFilters);
               }}
             />
           ) : isPending && visibleEvents.length === 0 ? (
@@ -510,10 +609,6 @@ export function ExploreClient({
                   position={index}
                   onSaveToggle={() => handleSaveToggle(event.id)}
                   onRsvpToggle={() => handleRsvpToggle(event.id)}
-                  onShare={() => {
-                    navigator.clipboard.writeText(`${window.location.origin}/events/${event.id}`);
-                    toast.success("Link copied to clipboard");
-                  }}
                   isFollowingOrg={event.isFollowingOrg}
                   onToggleFollowOrg={
                     event.orgId && event.orgName

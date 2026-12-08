@@ -4,7 +4,7 @@ import { z } from "zod";
 export const env = createEnv({
   /**
    * Server-side environment variables — never exposed to the browser.
-   * Add new server vars here + to .env.local and .env.example.
+   * Add new server vars here + to the root .env and .env.example.
    */
   server: {
     DATABASE_URL: z.string().url(),
@@ -27,7 +27,7 @@ export const env = createEnv({
 
   /**
    * Client-side environment variables — must be prefixed with NEXT_PUBLIC_.
-   * Add new client vars here + to .env.local and .env.example.
+   * Add new client vars here + to the root .env and .env.example.
    */
   client: {
     NEXT_PUBLIC_MAPBOX_TOKEN: z.string().startsWith("pk."),
@@ -35,6 +35,11 @@ export const env = createEnv({
     NEXT_PUBLIC_CAMPUS_MAP_STYLE: z.string().startsWith("mapbox://"),
     /** Public origin used for metadata/OG/sitemap. Defaults to https://forum.tigerapps.org. */
     NEXT_PUBLIC_SITE_URL: z.string().url().optional(),
+    /** "true" shows the "Read the email" link on listserv events. Off unless set (hidden in production). */
+    NEXT_PUBLIC_SHOW_EMAIL_LINK: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((v) => v === "true"),
   },
 
   /**
@@ -48,6 +53,7 @@ export const env = createEnv({
     NEXT_PUBLIC_CAMPUS_MAP_TOKEN: process.env.NEXT_PUBLIC_CAMPUS_MAP_TOKEN,
     NEXT_PUBLIC_CAMPUS_MAP_STYLE: process.env.NEXT_PUBLIC_CAMPUS_MAP_STYLE,
     NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL,
+    NEXT_PUBLIC_SHOW_EMAIL_LINK: process.env.NEXT_PUBLIC_SHOW_EMAIL_LINK,
     AUTH_SECRET: process.env.AUTH_SECRET,
     AUTH_URL: process.env.AUTH_URL,
     CAS_BASE_URL: process.env.CAS_BASE_URL,

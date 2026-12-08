@@ -11,10 +11,12 @@ import { TooltipProvider } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 
 /**
- * Routes whose content fills the shell edge-to-edge and manages its own
- * scrolling — the map canvas, which must not sit in a scroll container.
+ * Routes whose content fills the whole viewport and manages its own scrolling —
+ * the map canvas, which must not sit in a scroll container. On these routes the
+ * sidebar and the header's utility buttons float over the content instead of
+ * reserving a gutter beside and above it.
  */
-const EDGE_TO_EDGE_ROUTES = new Set(["/map"]);
+const FLOATING_CHROME_ROUTES = new Set(["/map"]);
 
 function isTypingTarget(el: EventTarget | null) {
   if (!(el instanceof HTMLElement)) return false;
@@ -55,7 +57,8 @@ function useGoShortcuts() {
  */
 export function AppChrome({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isEdgeToEdge = EDGE_TO_EDGE_ROUTES.has(pathname);
+  const isFloating = FLOATING_CHROME_ROUTES.has(pathname);
+  const chromeVariant = isFloating ? "floating" : "default";
   useGoShortcuts();
 
   return (
@@ -63,16 +66,17 @@ export function AppChrome({ children }: { children: React.ReactNode }) {
       {/* `h-dvh`, not `h-screen`: mobile Safari's 100vh includes the URL bar. */}
       <div className="relative isolate flex h-dvh w-full bg-forum-bg">
         <AmbientBackground />
-        <FloatingSidebar />
-        {/* Clears the 76px sidebar + its 16px inset + breathing room. */}
-        <div className="flex min-w-0 flex-1 flex-col md:pl-[108px]">
+        <FloatingSidebar variant={chromeVariant} />
+        {/* Docked: clears the 76px sidebar + its 16px inset + breathing room.
+            Floating: content runs underneath the sidebar. */}
+        <div className={cn("flex min-w-0 flex-1 flex-col", !isFloating && "md:pl-[108px]")}>
           <main
             className={cn(
               "relative flex min-h-0 flex-1 flex-col",
-              isEdgeToEdge ? "mb-16 overflow-hidden md:mb-0" : "overflow-y-auto pb-16 md:pb-0",
+              isFloating ? "mb-16 overflow-hidden md:mb-0" : "overflow-y-auto pb-16 md:pb-0",
             )}
           >
-            <AppHeader />
+            <AppHeader variant={chromeVariant} />
             <div className="relative min-h-0 flex-1">{children}</div>
           </main>
         </div>

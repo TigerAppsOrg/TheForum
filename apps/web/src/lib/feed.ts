@@ -5,12 +5,14 @@ import {
   db,
   desc,
   eq,
+  eventTagEmbeddings,
   eventTags,
   gt,
   gte,
   ilike,
   inArray,
   interactions,
+  isNull,
   lt,
   lte,
   or,
@@ -21,10 +23,19 @@ import {
   savedEvents,
   sql,
   userInterests,
+  userRegions,
   users,
 } from "@the-forum/database";
 import type { FeedEvent } from "~/actions/events";
 import { formatEventDateTime } from "~/lib/date-format";
+import { formatEventLocation } from "~/lib/event-location";
+import {
+  TAG_EMBEDDING_DIMENSIONS,
+  eventVector,
+  profileVector,
+  similarProfileTags,
+  validVector,
+} from "~/lib/event-similarity";
 import { eventDiscoverableBy, hiddenOrgIdsQuery, notFromHiddenOrg } from "~/lib/event-visibility";
 import {
   CANDIDATE_HORIZON_DAYS,
@@ -39,6 +50,7 @@ import {
   postedAt,
   scoreEvent,
 } from "~/lib/feed-ranking";
+import { HAPPENING_NOW_FALLBACK_MS } from "~/lib/happening-now";
 import { loadFriendIds } from "~/lib/social-graph";
 import { containsPattern } from "~/lib/sql-helpers";
 
@@ -51,6 +63,21 @@ export interface FeedQuery {
   orgCategory?: OrgCategory;
   locationId?: string;
   dateRange?: "today" | "week" | "month";
+  /**
+   * The shared date filter, as instants: events from `from` (Princeton
+   * midnight of the first day) up to but not including `to` (Princeton midnight
+   * after the last day). Events already in progress count as today's.
+   */
+  from?: Date;
+  to?: Date;
+  /** Only events at least one of the viewer's friends has RSVP'd to. */
+  friendsGoing?: boolean;
+  /**
+   * Only events in progress (started, not yet ended) — the same rule as
+   * `isHappeningNow` in ~/lib/happening-now. Replaces the usual "hasn't
+   * started yet" condition.
+   */
+  happeningNow?: boolean;
   /** Defaults to "foryou". */
   sort?: FeedSort;
   limit: number;
@@ -171,16 +198,58 @@ export async function loadRankedFeed(userId: string, query: FeedQuery): Promise<
   const isVisible = (item: { orgId: string | null }) =>
     !item.orgId || !hiddenOrgIds.has(item.orgId);
 
+  // New recommendation data is needed only for the personalized sort.
+  const recommendations =
+    sort === "foryou"
+      ? await loadRecommendations(userId, nowDate)
+      : { areas: [], embeddings: new Map<string, readonly number[]>(), profile: null };
+  const semanticTags = similarProfileTags(
+    recommendations.profile,
+    recommendations.embeddings,
+  ) as EventTag[];
+
   // ── Candidate generation ────────────────────────────────
+  const horizonEnd = dateRangeEnd(now, query.dateRange);
   const conditions = [
-    gt(events.datetime, nowDate),
-    lt(events.datetime, dateRangeEnd(now, query.dateRange)),
+    ...(query.happeningNow
+      ? [
+          // Started, and not yet over (no end time → assume it runs 2 hours).
+          lte(events.datetime, nowDate),
+          or(
+            gt(events.endDatetime, nowDate),
+            and(
+              isNull(events.endDatetime),
+              gt(events.datetime, new Date(now - HAPPENING_NOW_FALLBACK_MS)),
+            ),
+          ),
+        ]
+      : [gt(events.datetime, nowDate)]),
+    lt(events.datetime, query.to && query.to < horizonEnd ? query.to : horizonEnd),
     // Published AND visible to this viewer — see ~/lib/event-visibility.ts.
     eventDiscoverableBy(userId),
     // Not from an org the viewer hid (as of `asOf` on later pages).
     notFromHiddenOrg(userId, snapshot),
   ];
   if (snapshot) conditions.push(lte(events.createdAt, snapshot));
+
+  // A range starting today needs no lower bound: every candidate is upcoming
+  // or in progress, and in-progress events count as today's.
+  if (query.from && query.from.getTime() > now) {
+    conditions.push(gte(events.datetime, query.from));
+  }
+  if (query.friendsGoing) {
+    conditions.push(
+      friendIds.length === 0
+        ? sql`false`
+        : inArray(
+            events.id,
+            db
+              .select({ eventId: rsvps.eventId })
+              .from(rsvps)
+              .where(inArray(rsvps.userId, friendIds)),
+          ),
+    );
+  }
 
   if (query.search) {
     const pattern = containsPattern(query.search);
@@ -219,7 +288,10 @@ export async function loadRankedFeed(userId: string, query: FeedQuery): Promise<
     description: events.description,
     datetime: events.datetime,
     flyerUrl: events.flyerUrl,
+    locationId: events.locationId,
     locationName: campusLocations.name,
+    locationText: events.locationText,
+    area: campusLocations.area,
     orgId: events.orgId,
     orgName: organizations.name,
     orgLogoUrl: organizations.logoUrl,
@@ -257,6 +329,18 @@ export async function loadRankedFeed(userId: string, query: FeedQuery): Promise<
       sort !== "foryou"
         ? []
         : [
+            recommendations.areas.length > 0
+              ? inArray(campusLocations.area, recommendations.areas)
+              : undefined,
+            semanticTags.length > 0
+              ? inArray(
+                  events.id,
+                  db
+                    .select({ eventId: eventTags.eventId })
+                    .from(eventTags)
+                    .where(inArray(eventTags.tag, semanticTags)),
+                )
+              : undefined,
             myOrgIds.size > 0 ? inArray(events.orgId, [...myOrgIds]) : undefined,
             friendIds.length > 0
               ? inArray(
@@ -328,6 +412,8 @@ export async function loadRankedFeed(userId: string, query: FeedQuery): Promise<
       friendIds,
     );
     const ctx: ScoringContext = {
+      preferredAreas: new Set(recommendations.areas),
+      profileVector: recommendations.profile,
       userId,
       now,
       interestTags: new Set(interestTags),
@@ -338,6 +424,8 @@ export async function loadRankedFeed(userId: string, query: FeedQuery): Promise<
       ...item,
       score: scoreEvent(
         {
+          area: item.event.area,
+          vector: eventVector(signals.tags.get(item.id) ?? [], recommendations.embeddings),
           id: item.id,
           orgId: item.orgId,
           startsAt: item.startsAt,
@@ -384,8 +472,9 @@ export async function loadRankedFeed(userId: string, query: FeedQuery): Promise<
         isFollowingOrg: event.orgId ? details.followedOrgIds.has(event.orgId) : false,
         datetime: formatEventDateTime(event.datetime),
         rawDatetime: event.datetime.toISOString(),
-        location: event.locationName ?? "TBD",
+        location: formatEventLocation(event),
         locationDetail: event.locationDetail ?? null,
+        locationText: event.locationText ?? null,
         tags: signals.tags.get(event.id) ?? [],
         flyerUrl: event.flyerUrl,
         rsvpCount: attendees.length,
@@ -518,4 +607,58 @@ function groupBy<R, V>(rows: readonly R[], key: (row: R) => string, value: (row:
     else map.set(k, [value(row)]);
   }
   return map;
+}
+
+/** Current saves/RSVPs, bounded by the ranking instant, in a constant number of queries. */
+async function loadRecommendations(userId: string, asOf: Date) {
+  const [areas, embeddingRows, tags] = await Promise.all([
+    db.select({ area: userRegions.region }).from(userRegions).where(eq(userRegions.userId, userId)),
+    db.select().from(eventTagEmbeddings),
+    // Subqueries keep long histories out of SQL parameter lists.
+    db
+      .select({ eventId: eventTags.eventId, tag: eventTags.tag })
+      .from(eventTags)
+      .innerJoin(events, eq(eventTags.eventId, events.id))
+      .where(
+        and(
+          eventDiscoverableBy(userId),
+          or(
+            inArray(
+              events.id,
+              db
+                .select({ eventId: savedEvents.eventId })
+                .from(savedEvents)
+                .where(and(eq(savedEvents.userId, userId), lte(savedEvents.createdAt, asOf))),
+            ),
+            inArray(
+              events.id,
+              db
+                .select({ eventId: rsvps.eventId })
+                .from(rsvps)
+                .where(and(eq(rsvps.userId, userId), lte(rsvps.createdAt, asOf))),
+            ),
+          ),
+        ),
+      ),
+  ]);
+  const embeddings = new Map<string, readonly number[]>(
+    embeddingRows
+      .filter(
+        (row) => validVector(row.embedding) && row.embedding.length === TAG_EMBEDDING_DIMENSIONS,
+      )
+      .map((row) => [row.tagName, row.embedding]),
+  );
+  const tagsByEvent = groupBy(
+    tags,
+    (row) => row.eventId,
+    (row) => row.tag,
+  );
+  const vectors = new Map(
+    [...tagsByEvent].map(([id, eventTags]) => [id, eventVector(eventTags, embeddings)]),
+  );
+  return {
+    areas: areas.map((row) => row.area),
+    embeddings,
+    profile: profileVector([...vectors.keys()], vectors),
+  };
 }
