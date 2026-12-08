@@ -47,6 +47,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "~/components/ui/dialog";
+import { env } from "~/env";
 import { buildGCalUrl } from "~/lib/calendar";
 import { formatEventDateTime, formatLongDate, formatTime } from "~/lib/date-format";
 import { formatEventLocation, originalLocationDiffers } from "~/lib/event-location";
@@ -176,6 +177,9 @@ export function EventDetailClient({ event, similarEvents }: EventDetailClientPro
   } ET`;
   const location = formatEventLocation(event);
   const showOriginalLocation = originalLocationDiffers(event);
+  // The "Read the email" link is staging-only; MyPrincetonU links always show.
+  const showSourceLink =
+    !!event.sourceUrl && (event.source === "myprincetonu" || env.NEXT_PUBLIC_SHOW_EMAIL_LINK);
 
   return (
     <PageShell width="content">
@@ -365,11 +369,11 @@ export function EventDetailClient({ event, similarEvents }: EventDetailClientPro
                 {event.source === "myprincetonu"
                   ? "Official event from MyPrincetonU"
                   : "Found in a campus listserv email"}
-                {event.sourceUrl && (
+                {showSourceLink && (
                   <>
                     {" · "}
                     <a
-                      href={event.sourceUrl}
+                      href={event.sourceUrl ?? undefined}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-forum-cerulean hover:underline"
