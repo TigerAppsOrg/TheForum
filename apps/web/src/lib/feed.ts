@@ -78,6 +78,8 @@ export interface FeedQuery {
    * started yet" condition.
    */
   happeningNow?: boolean;
+  /** Only events hosted by organizations the viewer follows (Explore's "Followed Organizations" tab). */
+  followedOrgs?: boolean;
   /** Defaults to "foryou". */
   sort?: FeedSort;
   limit: number;
@@ -248,6 +250,13 @@ export async function loadRankedFeed(userId: string, query: FeedQuery): Promise<
               .from(rsvps)
               .where(inArray(rsvps.userId, friendIds)),
           ),
+    );
+  }
+
+  if (query.followedOrgs) {
+    const followedOrgIds = followedOrgRows.map((o) => o.orgId);
+    conditions.push(
+      followedOrgIds.length === 0 ? sql`false` : inArray(events.orgId, followedOrgIds),
     );
   }
 

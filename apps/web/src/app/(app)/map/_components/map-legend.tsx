@@ -12,8 +12,8 @@ export function MapLegend({ className }: { className?: string }) {
     <ul
       aria-label="Map pin legend"
       className={cn(
-        "flex flex-col justify-center gap-[11px] rounded-[15px] bg-white px-2.5 py-3",
-        "shadow-[10px_10px_5px_rgba(0,0,0,0.1)]",
+        // Turquoise border matching the timeline's selected range and handles.
+        "flex flex-col justify-center gap-[11px] rounded-[15px] border-2 border-forum-turquoise bg-white px-2.5 py-3",
         className,
       )}
     >

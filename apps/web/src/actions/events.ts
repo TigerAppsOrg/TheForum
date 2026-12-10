@@ -189,6 +189,7 @@ const feedParamsSchema = z
     to: dateKeySchema.optional(),
     friendsGoing: z.boolean().optional(),
     happeningNow: z.boolean().optional(),
+    followedOrgs: z.boolean().optional(),
     sort: feedSortSchema.default("foryou"),
     limit: z.number().int().min(1).max(50).default(20),
     offset: z.number().int().min(0).max(5000).default(0),
@@ -211,6 +212,8 @@ export interface FeedParams {
   to?: string;
   friendsGoing?: boolean;
   happeningNow?: boolean;
+  /** Only events from organizations the viewer follows. */
+  followedOrgs?: boolean;
   /** "foryou" (default) | "soonest" | "recent". */
   sort?: string;
   limit?: number;
@@ -243,6 +246,7 @@ export async function getFeedEvents(params?: FeedParams): Promise<FeedPage> {
     to: input.to ? zonedDateTimeToDate(addDaysToDateKey(input.to, 1), "00:00") : undefined,
     friendsGoing: input.friendsGoing,
     happeningNow: input.happeningNow,
+    followedOrgs: input.followedOrgs,
     sort: input.sort,
     limit: input.limit,
     offset: input.offset,
