@@ -103,7 +103,7 @@ export const MapView = forwardRef<MapRef, MapViewProps>(function MapView(
         {Array.from(locationGroups.entries()).map(([locId, locEvents]) => {
           const first = locEvents[0];
           if (!first) return null;
-          // Coral if anything at this spot is on right now.
+          // Coral (Now) if anything at this spot is on right now, else cerulean (Future).
           const isNow = locEvents.some((e) => isHappeningNow(e.rawDatetime, e.rawEndDatetime));
           const isSelected = selectedLocation === locId;
 
@@ -113,16 +113,13 @@ export const MapView = forwardRef<MapRef, MapViewProps>(function MapView(
               longitude={first.longitude}
               latitude={first.latitude}
               anchor="bottom"
+              style={{ cursor: "pointer" }}
               onClick={(e) => {
                 e.originalEvent.stopPropagation();
                 handleMarkerClick(locId, locEvents);
               }}
             >
-              <MapPin
-                isNow={isNow}
-                count={locEvents.length > 1 ? locEvents.length : undefined}
-                isSelected={isSelected}
-              />
+              <MapPin isNow={isNow} count={locEvents.length} isSelected={isSelected} />
             </Marker>
           );
         })}

@@ -1,10 +1,9 @@
-import { MapPin } from "lucide-react";
 import { cn } from "~/lib/utils";
-import { FUTURE_COLOR, NOW_COLOR } from "../_lib/map-constants";
+import { MapPin } from "./map-pin";
 
 const ENTRIES = [
-  { label: "Now", color: NOW_COLOR },
-  { label: "Future", color: FUTURE_COLOR },
+  { label: "Now", isNow: true },
+  { label: "Future", isNow: false },
 ];
 
 /** Pin-colour key: a small white card beside the timeline, per the Figma. */
@@ -18,11 +17,12 @@ export function MapLegend({ className }: { className?: string }) {
         className,
       )}
     >
-      {ENTRIES.map(({ label, color }) => (
+      {ENTRIES.map(({ label, isNow }) => (
         <li key={label} className="flex items-center gap-[11px] pr-3">
-          {/* A white stroke on a white card leaves the filled teardrop with a
-              white centre dot — the map's pin silhouette. */}
-          <MapPin aria-hidden size={18} fill={color} stroke="white" strokeWidth={1.5} />
+          {/* The map's own teardrop, without a count. */}
+          <span aria-hidden className="contents">
+            <MapPin isNow={isNow} height={22} />
+          </span>
           <span className="font-dm-sans text-[14px] font-bold uppercase text-forum-dark-gray">
             {label}
           </span>

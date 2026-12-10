@@ -527,7 +527,6 @@ export function ExploreClient({
         <div className="flex items-center gap-2">
           <SearchInput
             label="Search events"
-            shortcut
             placeholder="Search for events, places or organizations"
             value={searchQuery}
             onChange={(e) => handleSearchChange(e.target.value)}

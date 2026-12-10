@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Clock, Search, UserMinus, UserPlus, Users } from "lucide-react";
+import { Check, Clock, Search, Send, UserMinus, UserPlus, Users } from "lucide-react";
 import { useCallback, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
@@ -77,9 +77,6 @@ export function FriendsClient({ initialFriends, initialPending, initialTab }: Fr
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<UserSearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
-  const [sentIds, setSentIds] = useState<Set<string>>(
-    new Set(initialPending.outgoing.map((r) => r.id)),
-  );
   const [activeTab, setActiveTab] = useState(initialTab);
   // Kept after the dialog closes so its text doesn't blank out mid-animation.
   const [removeTarget, setRemoveTarget] = useState<FriendProfile | null>(null);
@@ -87,6 +84,7 @@ export function FriendsClient({ initialFriends, initialPending, initialTab }: Fr
   const searchTimeout = useRef<ReturnType<typeof setTimeout>>(null);
 
   const friendIds = new Set(friends.map((f) => f.id));
+  const sentIds = new Set(pending.outgoing.map((r) => r.id));
 
   const handleSearch = useCallback((query: string) => {
     setSearchQuery(query);
@@ -121,16 +119,29 @@ export function FriendsClient({ initialFriends, initialPending, initialTab }: Fr
     });
   };
 
-  const handleSendRequest = (userId: string) => {
-    setSentIds((prev) => new Set([...prev, userId]));
+  const handleSendRequest = (user: UserSearchResult) => {
+    // They already asked us: the server treats this as accepting theirs.
+    if (pending.incoming.some((r) => r.id === user.id)) {
+      handleAccept(user.id);
+      return;
+    }
+    const snapshot = pending;
+    setPending((prev) => ({
+      ...prev,
+      outgoing: [
+        {
+          id: user.id,
+          displayName: user.displayName,
+          netId: user.netId,
+          avatarUrl: user.avatarUrl,
+          createdAt: new Date(),
+        },
+        ...prev.outgoing,
+      ],
+    }));
     run(
-      () => sendFriendRequest(userId),
-      () =>
-        setSentIds((prev) => {
-          const next = new Set(prev);
-          next.delete(userId);
-          return next;
-        }),
+      () => sendFriendRequest(user.id),
+      () => setPending(snapshot),
       "Couldn't send the request.",
     );
   };
@@ -191,6 +202,7 @@ export function FriendsClient({ initialFriends, initialPending, initialTab }: Fr
   const LIST =
     "divide-y divide-forum-border overflow-hidden rounded-[20px] border border-forum-border bg-white";
   const ROW = "flex items-center gap-3 px-3 py-2 sm:px-4";
+  const COLUMN_HEADING = "font-dm-sans text-[13px] font-semibold text-black";
 
   const person = (p: {
     displayName: string;
@@ -215,7 +227,6 @@ export function FriendsClient({ initialFriends, initialPending, initialTab }: Fr
       {/* Search is always here — it's how you find people to add. */}
       <SearchInput
         label="Find people by name or NetID"
-        shortcut
         placeholder="Find people by name or NetID"
         value={searchQuery}
         onChange={(e) => handleSearch(e.target.value)}
@@ -245,7 +256,7 @@ export function FriendsClient({ initialFriends, initialPending, initialTab }: Fr
                       variant="outline"
                       size="xs"
                       className="h-7 rounded-full px-3 text-[12px]"
-                      onClick={() => handleSendRequest(user.id)}
+                      onClick={() => handleSendRequest(user)}
                     >
                       <UserPlus />
                       Add
@@ -319,40 +330,80 @@ export function FriendsClient({ initialFriends, initialPending, initialTab }: Fr
             )}
           </TabsContent>
 
+          {/* Received on the left (needs an answer), sent on the right (waiting
+              on the other person); stacked on phones. Accepted requests drop
+              out of both lists — the server only returns pending ones. */}
           <TabsContent value="requests" className="mt-3">
-            {pending.incoming.length > 0 ? (
-              <ul className={LIST}>
-                {pending.incoming.map((req) => (
-                  <li key={req.id} className={cn(ROW, "flex-wrap")}>
-                    {person(req)}
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        variant="cerulean"
-                        size="xs"
-                        className="h-7 rounded-full px-3 text-[12px]"
-                        onClick={() => handleAccept(req.id)}
-                      >
-                        Accept
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="xs"
-                        className="h-7 rounded-full px-3 text-[12px]"
-                        onClick={() => handleDecline(req.id)}
-                      >
-                        Decline
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <EmptyState
-                icon={Check}
-                title="All caught up"
-                description="No pending friend requests."
-              />
-            )}
+            <div className="grid gap-6 md:grid-cols-2">
+              <section aria-labelledby="requests-received" className="flex min-w-0 flex-col gap-2">
+                <h2 id="requests-received" className={COLUMN_HEADING}>
+                  Received
+                  <span className="ml-1 font-normal text-forum-light-gray">
+                    {pending.incoming.length}
+                  </span>
+                </h2>
+                {pending.incoming.length > 0 ? (
+                  <ul className={LIST}>
+                    {pending.incoming.map((req) => (
+                      <li key={req.id} className={cn(ROW, "flex-wrap")}>
+                        {person(req)}
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            variant="cerulean"
+                            size="xs"
+                            className="h-7 rounded-full px-3 text-[12px]"
+                            onClick={() => handleAccept(req.id)}
+                          >
+                            Accept
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="xs"
+                            className="h-7 rounded-full px-3 text-[12px]"
+                            onClick={() => handleDecline(req.id)}
+                          >
+                            Decline
+                          </Button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <EmptyState
+                    icon={Check}
+                    title="All caught up"
+                    description="No one is waiting on you."
+                  />
+                )}
+              </section>
+
+              <section aria-labelledby="requests-sent" className="flex min-w-0 flex-col gap-2">
+                <h2 id="requests-sent" className={COLUMN_HEADING}>
+                  Sent
+                  <span className="ml-1 font-normal text-forum-light-gray">
+                    {pending.outgoing.length}
+                  </span>
+                </h2>
+                {pending.outgoing.length > 0 ? (
+                  <ul className={LIST}>
+                    {pending.outgoing.map((req) => (
+                      <li key={req.id} className={ROW}>
+                        {person(req)}
+                        <span className="flex shrink-0 items-center gap-1 font-dm-sans text-[12px] text-forum-light-gray">
+                          <Clock size={12} aria-hidden /> Pending
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <EmptyState
+                    icon={Send}
+                    title="No sent requests"
+                    description="Requests you send will wait here until they're accepted."
+                  />
+                )}
+              </section>
+            </div>
           </TabsContent>
         </Tabs>
       )}

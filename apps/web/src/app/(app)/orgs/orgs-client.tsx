@@ -205,7 +205,6 @@ export function OrgsClient({
       <div className="flex items-center gap-2">
         <SearchInput
           label="Search organizations"
-          shortcut
           placeholder="Search organizations…"
           value={searchQuery}
           onChange={(e) => handleSearch(e.target.value)}

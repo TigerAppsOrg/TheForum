@@ -10,14 +10,16 @@ const ITEM =
   "flex items-center justify-center text-black transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forum-cerulean";
 
 /**
- * A frosted-glass bar (a 50% pale-turquoise wash over a 25px backdrop blur)
- * only as tall as its icons, used on every page so the nav looks the same
- * throughout the app.
+ * A frosted turquoise bar only as tall as its icons, used on every page so the
+ * nav looks the same throughout the app. Its turquoise fill and border match
+ * the search bar, and a soft shadow sets it off from the page background.
  */
 const ASIDE = cn(
   "top-4 left-4 w-[76px] py-5",
-  "rounded-[20px] border border-white/40 backdrop-blur-[25px]",
-  "bg-[linear-gradient(rgba(236,252,252,0.5),rgba(236,252,252,0.5)),linear-gradient(rgba(162,239,240,0.2),rgba(162,239,240,0.2))]",
+  "rounded-[20px] border border-forum-turquoise backdrop-blur-[25px]",
+  // Same fill and border as the search bar (`SearchInput`), so they match.
+  "bg-forum-turquoise-50",
+  "shadow-[0_8px_24px_rgba(10,156,213,0.18),0_1px_2px_rgba(0,0,0,0.06)]",
 );
 
 /**
@@ -47,7 +49,8 @@ export function FloatingSidebar() {
                   className={cn(
                     ITEM,
                     "size-12 rounded-[10px]",
-                    active ? "bg-forum-turquoise shadow-sm" : "hover:bg-white/80",
+                    // White marks the current page against the turquoise bar.
+                    active ? "bg-white shadow-sm" : "hover:bg-white/50",
                   )}
                 >
                   <Icon size={24} strokeWidth={active ? 2.4 : 2} aria-hidden />
