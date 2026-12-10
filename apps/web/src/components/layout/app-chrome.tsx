@@ -14,7 +14,8 @@ import { cn } from "~/lib/utils";
  * Routes whose content fills the whole viewport and manages its own scrolling —
  * the map canvas, which must not sit in a scroll container. On these routes the
  * sidebar and the header's utility buttons float over the content instead of
- * reserving a gutter beside and above it.
+ * reserving a gutter beside and above it. (The sidebar itself looks the same
+ * everywhere.)
  */
 const FLOATING_CHROME_ROUTES = new Set(["/map"]);
 
@@ -66,7 +67,7 @@ export function AppChrome({ children }: { children: React.ReactNode }) {
       {/* `h-dvh`, not `h-screen`: mobile Safari's 100vh includes the URL bar. */}
       <div className="relative isolate flex h-dvh w-full bg-forum-bg">
         <AmbientBackground />
-        <FloatingSidebar variant={chromeVariant} />
+        <FloatingSidebar />
         {/* Docked: clears the 76px sidebar + its 16px inset + breathing room.
             Floating: content runs underneath the sidebar. */}
         <div className={cn("flex min-w-0 flex-1 flex-col", !isFloating && "md:pl-[108px]")}>
