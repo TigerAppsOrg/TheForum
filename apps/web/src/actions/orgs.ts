@@ -172,6 +172,50 @@ export async function getOrgs(params?: {
   };
 }
 
+/**
+ * Every org the viewer follows, by name, in the same shape as the directory
+ * rows — the Organizations page's "Followed Organizations" tab. Never hidden:
+ * following an org unhides it.
+ */
+export async function getFollowedOrgs(): Promise<OrgListItem[]> {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("Unauthorized");
+
+  const rows = await db
+    .select({
+      id: organizations.id,
+      name: organizations.name,
+      description: organizations.description,
+      logoUrl: organizations.logoUrl,
+      category: organizations.category,
+      memberCount: organizations.memberCount,
+    })
+    .from(orgFollowers)
+    .innerJoin(organizations, eq(orgFollowers.orgId, organizations.id))
+    .where(eq(orgFollowers.userId, session.user.id))
+    .orderBy(organizations.name);
+  if (rows.length === 0) return [];
+
+  const countRows = await db
+    .select({ orgId: orgFollowers.orgId, count: sql<number>`count(*)::int` })
+    .from(orgFollowers)
+    .where(
+      inArray(
+        orgFollowers.orgId,
+        rows.map((r) => r.id),
+      ),
+    )
+    .groupBy(orgFollowers.orgId);
+  const countByOrg = new Map(countRows.map((r) => [r.orgId, r.count]));
+
+  return rows.map((org) => ({
+    ...org,
+    followerCount: countByOrg.get(org.id) ?? 0,
+    isFollowing: true,
+    isHidden: false,
+  }));
+}
+
 export async function getOrg(orgId: string): Promise<OrgDetail | null> {
   const session = await auth();
   if (!session?.user?.id) throw new Error("Unauthorized");
@@ -337,6 +381,33 @@ export async function toggleFollowOrg(orgId: string): Promise<{ following: boole
   revalidatePath("/orgs");
 
   return { following: !existing };
+}
+
+/**
+ * Follow or unfollow outright rather than toggling — for Unfollow and its Undo,
+ * where the screen states the intent and a toggle could flip the wrong way if
+ * it were out of step with the server. Idempotent.
+ */
+export async function setOrgFollow(
+  orgId: string,
+  following: boolean,
+): Promise<{ following: boolean }> {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("Unauthorized");
+
+  const userId = session.user.id;
+  const id = parseInput(idSchema, orgId);
+  const want = parseInput(z.boolean(), following);
+  enforceRateLimit("orgPreference", userId);
+  await assertOrgExists(id);
+
+  if (want) await setFollowing(userId, id);
+  else await clearFollowing(userId, id);
+
+  revalidatePath(`/orgs/${id}`);
+  revalidatePath("/orgs");
+
+  return { following: want };
 }
 
 async function assertOrgExists(orgId: string) {
