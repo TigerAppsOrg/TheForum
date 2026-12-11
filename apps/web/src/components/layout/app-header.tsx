@@ -4,6 +4,7 @@ import { FileText, LogOut, Plus, Settings, Shield } from "lucide-react";
 import { signOut, useSession } from "next-auth/react";
 import Link from "next/link";
 import { NotificationDropdown } from "~/components/layout/notification-dropdown";
+import { Button } from "~/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -56,13 +57,13 @@ export function AppHeader({ variant = "default" }: { variant?: "default" | "floa
         )}
       >
         {!floating && (
-          <Link
-            href="/events/create"
-            className="hidden items-center gap-1 rounded-md px-2.5 py-1.5 font-dm-sans text-[13px] font-medium text-forum-cerulean transition-colors hover:bg-forum-turquoise/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forum-cerulean sm:flex"
-          >
-            <Plus size={14} aria-hidden />
-            New event
-          </Link>
+          // Same bright-blue style as the create form's Publish button.
+          <Button asChild variant="cerulean" size="sm" className="hidden sm:inline-flex">
+            <Link href="/events/create">
+              <Plus aria-hidden />
+              New event
+            </Link>
+          </Button>
         )}
         {floating ? (
           // Over busy map tiles the bare bell needs a backdrop to stay legible.

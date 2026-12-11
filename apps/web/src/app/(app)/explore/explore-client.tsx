@@ -608,12 +608,11 @@ export function ExploreClient({
         {/* Shared with the Map — the same chips, the same state. */}
         <ActivityFilterPills filters={sharedFilters} onToggle={handleActivityToggle} />
         <EventFilters activeFilters={activeFilters} onFilterToggle={handleFilterToggle} />
-        <DateRangeFilter range={sharedFilters.range} onChange={handleRangeChange} />
       </div>
 
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_260px]">
         <section aria-label="Events" className="min-w-0">
-          <div className="mb-3 flex items-center justify-between gap-3">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <p className="font-dm-sans text-[12px] text-forum-light-gray">
               {filtered
                 ? loadError
@@ -625,7 +624,9 @@ export function ExploreClient({
                     feedTab === "following" ? " from organizations you follow" : ""
                   }`}
             </p>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {/* Dates sit with the sort: both change which events the list shows. */}
+              <DateRangeFilter range={sharedFilters.range} onChange={handleRangeChange} />
               <FeedSortMenu sort={sort} onChange={(next) => applySort(next, true)} />
               <EventViewToggle view={view} onChange={setView} />
             </div>
