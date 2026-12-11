@@ -644,7 +644,8 @@ export async function getRecommendedOrgs(): Promise<OrgListItem[]> {
       organizations.category,
     )
     .orderBy(desc(sql`overlap_count`))
-    .limit(6);
+    // The Organizations page's "Suggested" line shows the top three.
+    .limit(3);
 
   return recommended.map((org) => ({
     id: org.id,
