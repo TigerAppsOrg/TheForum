@@ -29,6 +29,7 @@ import { PageShell, SectionHeading } from "~/components/layout/page-shell";
 import { hideOrgWithUndo } from "~/components/orgs/org-feed-menu";
 import { useEventFilters } from "~/components/providers/event-filters-provider";
 import { Button } from "~/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { buildGCalUrl } from "~/lib/calendar";
 import { formatRelativeDay } from "~/lib/date-format";
 import {
@@ -45,6 +46,14 @@ import { useEventView } from "~/lib/use-event-view";
 
 const SORT_STORAGE_KEY = "forum:feed-sort";
 
+/** "explore": the whole feed. "following": only events from orgs the viewer follows. */
+export type FeedTab = "explore" | "following";
+
+const FEED_TABS: { id: FeedTab; label: string }[] = [
+  { id: "explore", label: "Explore" },
+  { id: "following", label: "Followed Organizations' Events" },
+];
+
 function isFeedSort(value: unknown): value is FeedSort {
   return typeof value === "string" && (FEED_SORTS as readonly string[]).includes(value);
 }
@@ -58,6 +67,8 @@ interface ExploreClientProps {
   /** The instant the first page was ranked at — echoed back so later pages slice the same ranking. */
   initialAsOf: string;
   initialSort: FeedSort;
+  /** From `?tab=`; the first page was fetched for this tab. */
+  initialTab: FeedTab;
   /** `?sort=` was in the URL — it wins over the sort remembered in this browser. */
   sortFromUrl: boolean;
   savedEvents: FeedEvent[];
@@ -77,6 +88,7 @@ export function ExploreClient({
   initialRemaining,
   initialAsOf,
   initialSort,
+  initialTab,
   sortFromUrl,
   savedEvents,
   friendsEvents,
@@ -117,6 +129,13 @@ export function ExploreClient({
   const [remaining, setRemaining] = useState(initialRemaining);
   const [asOf, setAsOf] = useState(initialAsOf);
   const [sort, setSort] = useState<FeedSort>(initialSort);
+  const [feedTab, setFeedTab] = useState<FeedTab>(initialTab);
+  /*
+   * The tab every new fetch uses. A ref rather than another argument to
+   * `refreshEvents`, so each filter, search and sort handler picks up the
+   * current tab without having to pass it along.
+   */
+  const feedTabRef = useRef<FeedTab>(initialTab);
   /** Orgs hidden from this screen — their cards drop out at once, Undo brings them back. */
   const [hiddenOrgIds, setHiddenOrgIds] = useState<Set<string>>(new Set());
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -144,11 +163,13 @@ export function ExploreClient({
     search: string;
     sort: FeedSort;
     shared: SharedEventFilters;
+    followedOrgs: boolean;
   }>({
     filters: [],
     search: initialSearch.trim(),
     sort: initialSort,
     shared: initialSharedFilters,
+    followedOrgs: initialTab === "following",
   });
 
   /** Drop a queued debounced search — it carries whatever filters were active when it was armed. */
@@ -162,7 +183,8 @@ export function ExploreClient({
   const refreshEvents = useCallback(
     (filters: string[], search: string, sort: FeedSort, shared: SharedEventFilters) => {
       const requestId = ++latestRequest.current;
-      currentQuery.current = { filters, search, sort, shared };
+      const followedOrgs = feedTabRef.current === "following";
+      currentQuery.current = { filters, search, sort, shared, followedOrgs };
       setIsLoadingMore(false);
       startTransition(async () => {
         try {
@@ -171,6 +193,7 @@ export function ExploreClient({
             search: search || undefined,
             sort,
             ...sharedFeedParams(shared),
+            followedOrgs: followedOrgs || undefined,
           });
           if (requestId !== latestRequest.current) return;
           setEvents(result.events);
@@ -198,7 +221,7 @@ export function ExploreClient({
    */
   const loadMore = useCallback(async () => {
     const requestId = latestRequest.current;
-    const { filters, search, sort, shared } = currentQuery.current;
+    const { filters, search, sort, shared, followedOrgs } = currentQuery.current;
     setIsLoadingMore(true);
     try {
       const result = await getFeedEvents({
@@ -206,6 +229,7 @@ export function ExploreClient({
         search: search || undefined,
         sort,
         ...sharedFeedParams(shared),
+        followedOrgs: followedOrgs || undefined,
         offset: nextOffset,
         asOf,
       });
@@ -235,13 +259,14 @@ export function ExploreClient({
    */
   const refreshCounts = useCallback(async () => {
     const requestId = latestRequest.current;
-    const { filters, search, sort, shared } = currentQuery.current;
+    const { filters, search, sort, shared, followedOrgs } = currentQuery.current;
     try {
       const result = await getFeedEvents({
         tags: filters.length > 0 ? filters : undefined,
         search: search || undefined,
         sort,
         ...sharedFeedParams(shared),
+        followedOrgs: followedOrgs || undefined,
         offset: nextOffset,
         limit: 1,
         asOf,
@@ -256,10 +281,13 @@ export function ExploreClient({
 
   const visibleEvents = useMemo(
     () =>
-      hiddenOrgIds.size === 0
-        ? events
-        : events.filter((e) => !e.orgId || !hiddenOrgIds.has(e.orgId)),
-    [events, hiddenOrgIds],
+      events.filter(
+        (e) =>
+          !(e.orgId && hiddenOrgIds.has(e.orgId)) &&
+          // On the Followed tab, an org's cards leave as soon as you unfollow it.
+          !(feedTab === "following" && e.isFollowingOrg === false),
+      ),
+    [events, hiddenOrgIds, feedTab],
   );
 
   const setFollowingOrg = useCallback((orgId: string, following: boolean) => {
@@ -275,6 +303,8 @@ export function ExploreClient({
       try {
         const { following } = await toggleFollowOrg(orgId);
         setFollowingOrg(orgId, following);
+        // The Followed tab just lost (or regained) this org's events: fix the counts.
+        if (feedTabRef.current === "following") void refreshCounts();
         toast(
           following
             ? `Following ${orgName}. Their events will rank higher.`
@@ -285,7 +315,7 @@ export function ExploreClient({
         toast.error("Couldn't update that follow. Please try again.");
       }
     },
-    [setFollowingOrg],
+    [setFollowingOrg, refreshCounts],
   );
 
   const handleHideOrg = useCallback(
@@ -400,6 +430,26 @@ export function ExploreClient({
       refreshEvents(activeFilters, searchQuery.trim(), next, sharedFilters);
     },
     [activeFilters, searchQuery, sharedFilters, refreshEvents, cancelPendingSearch],
+  );
+
+  /** Switch tabs: kept in the URL (`?tab=following`), then refetch with the same search and filters. */
+  const handleTabChange = useCallback(
+    (next: FeedTab) => {
+      if (next === feedTabRef.current) return;
+      feedTabRef.current = next;
+      setFeedTab(next);
+      const url = new URL(window.location.href);
+      if (next === "explore") url.searchParams.delete("tab");
+      else url.searchParams.set("tab", next);
+      window.history.replaceState(window.history.state, "", url);
+      // Clear the other tab's cards so the skeleton shows while this one loads.
+      setEvents([]);
+      setTotal(0);
+      setRemaining(0);
+      cancelPendingSearch();
+      refreshEvents(activeFilters, searchQuery.trim(), sort, sharedFilters);
+    },
+    [activeFilters, searchQuery, sort, sharedFilters, refreshEvents, cancelPendingSearch],
   );
 
   // A visit without `?sort=` picks up the sort this browser last used.
@@ -523,11 +573,27 @@ export function ExploreClient({
     <PageShell>
       <Greeting name={greetingName} />
 
+      <Tabs value={feedTab} onValueChange={(value) => handleTabChange(value as FeedTab)}>
+        <TabsList
+          variant="line"
+          className="mb-4 h-auto w-full justify-start gap-4 border-b border-forum-border"
+        >
+          {FEED_TABS.map(({ id, label }) => (
+            <TabsTrigger
+              key={id}
+              value={id}
+              className="flex-none px-0.5 py-2 font-dm-sans text-[13px] font-semibold text-forum-light-gray after:bottom-[-1px] after:h-0.5 after:bg-forum-cerulean data-[state=active]:text-black"
+            >
+              {label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+
       <div className="mb-4 flex flex-col gap-3">
         <div className="flex items-center gap-2">
           <SearchInput
             label="Search events"
-            shortcut
             placeholder="Search for events, places or organizations"
             value={searchQuery}
             onChange={(e) => handleSearchChange(e.target.value)}
@@ -555,7 +621,9 @@ export function ExploreClient({
                   : isPending
                     ? "Searching…"
                     : `${total} ${total === 1 ? "event matches" : "events match"}`
-                : `${total} upcoming ${total === 1 ? "event" : "events"}`}
+                : `${total} upcoming ${total === 1 ? "event" : "events"}${
+                    feedTab === "following" ? " from organizations you follow" : ""
+                  }`}
             </p>
             <div className="flex items-center gap-2">
               <FeedSortMenu sort={sort} onChange={(next) => applySort(next, true)} />
@@ -575,14 +643,31 @@ export function ExploreClient({
           ) : isPending && visibleEvents.length === 0 ? (
             <EventCardSkeletonList />
           ) : visibleEvents.length === 0 ? (
-            <EmptyState
-              title="No events found"
-              description={
-                filtered
-                  ? "Try adjusting your filters or search."
-                  : "Events will appear here once they're created."
-              }
-            />
+            feedTab === "following" && !filtered ? (
+              <EmptyState
+                title="No upcoming events from organizations you follow"
+                description="Follow organizations to see their events here."
+                action={
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full bg-white px-5"
+                  >
+                    <Link href="/orgs">Browse organizations</Link>
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState
+                title="No events found"
+                description={
+                  filtered
+                    ? "Try adjusting your filters or search."
+                    : "Events will appear here once they're created."
+                }
+              />
+            )
           ) : (
             <EventCollection
               items={visibleEvents}

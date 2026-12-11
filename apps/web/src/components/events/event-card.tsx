@@ -369,7 +369,10 @@ export function EventCard({
       <article
         ref={cardRef}
         className={cn(
-          "group relative flex items-start gap-3 px-3 py-2.5 transition-colors hover:bg-forum-turquoise/10 sm:px-4",
+          // The date sits centred in its 40px column, so its text starts ~10px in
+          // from the left padding; the extra right padding gives the actions the
+          // same visible gap from the right edge.
+          "group relative flex items-start gap-3 py-2.5 pr-[22px] pl-3 transition-colors hover:bg-forum-turquoise/10 sm:pr-[26px] sm:pl-4",
           className,
         )}
       >

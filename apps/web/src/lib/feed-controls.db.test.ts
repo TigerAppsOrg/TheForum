@@ -255,4 +255,50 @@ describe.skipIf(!url)("feed controls (database)", () => {
     // The diversity cap still applies: at most 3 in the first 20.
     expect(after.filter((p) => p < 20).length).toBeLessThanOrEqual(3);
   });
+
+  test("followedOrgs: only events from followed orgs, all of them, paged once each", async () => {
+    /** Every page of the followed-orgs feed in one sort. */
+    async function followedPages(sort: "foryou" | "soonest" | "recent") {
+      const ids: string[] = [];
+      const orgIds = new Set<string | null>();
+      let offset = 0;
+      let asOf: Date | undefined;
+      for (;;) {
+        const page = await feed.loadRankedFeed(userId, {
+          sort,
+          limit: 7,
+          offset,
+          asOf,
+          followedOrgs: true,
+        });
+        ids.push(...page.events.map((e) => e.id));
+        for (const e of page.events) orgIds.add(e.orgId);
+        asOf = new Date(page.asOf);
+        offset = page.nextOffset;
+        if (page.remaining === 0) return { ids, orgIds, total: page.total };
+      }
+    }
+
+    // Following nothing: an empty tab, not the whole feed.
+    const none = await followedPages("soonest");
+    expect(none.ids).toEqual([]);
+    expect(none.total).toBe(0);
+
+    const orgIds = await orgEventIds(orgId);
+    const expected = (await allPages("soonest")).ids.filter((id) => orgIds.has(id));
+
+    await prefs.setFollowing(userId, orgId);
+    try {
+      for (const sort of ["foryou", "soonest", "recent"] as const) {
+        const run = await followedPages(sort);
+        expect([...run.orgIds]).toEqual([orgId]);
+        expect(new Set(run.ids).size).toBe(run.ids.length);
+        expect(run.ids.length).toBe(run.total);
+        expect(new Set(run.ids)).toEqual(new Set(expected));
+      }
+      console.log(`  followed one org: ${expected.length} upcoming events on the Followed tab`);
+    } finally {
+      await prefs.clearFollowing(userId, orgId);
+    }
+  });
 });

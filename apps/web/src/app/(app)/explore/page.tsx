@@ -10,9 +10,11 @@ import { ExploreClient } from "./explore-client";
 export default async function ExplorePage({
   searchParams,
 }: {
-  searchParams: Promise<{ search?: string; sort?: string | string[] }>;
+  searchParams: Promise<{ search?: string; sort?: string | string[]; tab?: string }>;
 }) {
-  const { search, sort: sortParam } = await searchParams;
+  const { search, sort: sortParam, tab } = await searchParams;
+  // `?tab=following`: only events from organizations the viewer follows.
+  const initialTab = tab === "following" ? "following" : "explore";
   // An unknown or repeated `?sort=` falls back to the default rather than erroring.
   const parsedSort = feedSortSchema.safeParse(sortParam);
   const sort = parsedSort.success ? parsedSort.data : DEFAULT_FEED_SORT;
@@ -22,7 +24,12 @@ export default async function ExplorePage({
   const shared = parseEventFilters((await cookies()).get(EVENT_FILTERS_COOKIE)?.value);
 
   const [feedResult, savedEvents, friendsEvents, session, greetingName] = await Promise.all([
-    getFeedEvents({ search: search || undefined, sort, ...sharedFeedParams(shared) }),
+    getFeedEvents({
+      search: search || undefined,
+      sort,
+      ...sharedFeedParams(shared),
+      followedOrgs: initialTab === "following" || undefined,
+    }),
     getSavedEvents(),
     getFriendsEvents(),
     auth(),
@@ -37,6 +44,7 @@ export default async function ExplorePage({
       initialRemaining={feedResult.remaining}
       initialAsOf={feedResult.asOf}
       initialSort={sort}
+      initialTab={initialTab}
       sortFromUrl={parsedSort.success}
       savedEvents={savedEvents}
       friendsEvents={friendsEvents}
