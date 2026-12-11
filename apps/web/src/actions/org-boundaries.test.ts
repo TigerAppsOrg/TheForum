@@ -73,6 +73,7 @@ test("organization page discards oversized cursor strings instead of failing act
         return { items: [], total: 0, rangeStart: 0, rangeEnd: 0, previousCursor: null, nextCursor: null, hasCursor: false };
       },
       getBlockedOrgs: async () => [],
+      getFollowedOrgs: async () => [],
       getRecommendedOrgs: async () => [],
     }));
     mock.module("~/components/layout/page-shell", () => ({ PageShell: () => null, PageHeading: () => null }));

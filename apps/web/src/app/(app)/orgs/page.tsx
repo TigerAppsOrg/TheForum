@@ -1,6 +1,12 @@
 import { orgCategoryEnum } from "@the-forum/database";
 import type { Metadata } from "next";
-import { type OrgCursor, getBlockedOrgs, getOrgs, getRecommendedOrgs } from "~/actions/orgs";
+import {
+  type OrgCursor,
+  getBlockedOrgs,
+  getFollowedOrgs,
+  getOrgs,
+  getRecommendedOrgs,
+} from "~/actions/orgs";
 import { PageHeading, PageShell } from "~/components/layout/page-shell";
 import { idSchema } from "~/lib/validation";
 import { OrgsClient } from "./orgs-client";
@@ -41,10 +47,11 @@ export default async function OrgsPage({
           ? "asc"
           : "desc";
   const view = single("view");
-  const [orgs, recommended, hidden] = await Promise.all([
+  const [orgs, recommended, hidden, followed] = await Promise.all([
     getOrgs({ search, category, sort, order, cursor }),
     getRecommendedOrgs(),
     getBlockedOrgs(),
+    getFollowedOrgs(),
   ]);
 
   return (
@@ -59,6 +66,7 @@ export default async function OrgsPage({
         recommendedOrgs={recommended}
         initialHidden={hidden}
         showHidden={view === "hidden"}
+        initialFollowed={followed}
       />
     </PageShell>
   );
